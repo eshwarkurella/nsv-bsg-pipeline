@@ -2,7 +2,7 @@
 
   stage        per      command                                                   exit codes
   bronze       survey   bronze/run_bronze_s3.sh                                   0 ok, 2 warning (sheet rejected)
-  silver       survey   silver/run_silver_s3.sh                                   0 ok, 1 warning (table / DQ check FAILED)
+  silver       survey   silver/run_silver_s3.sh                                   0 ok, 1 warning (uploaded, DQ vs D2 FAILED)
   images       survey   images/upload_images.py (breach images → CDN, urls into silver) 0 ok, 1 warning (uploads failed)
   gold         run      python -m ris_kpi run --upc-list …, then sync-db-ids     0 ok
   push_silver  survey   push_silver/push.py --silver … --db …          (check)    0 ok, else blockers
@@ -35,6 +35,7 @@ class Step:
     survey: Survey | None = None
     ok: tuple = (0,)
     warn: tuple = ()
+    ask_on_warning: bool = True          # False: a manual run goes on by itself (scheduled runs always stop)
     kind: str = "run"          # run | check | write  (write = changes the database)
 
 
@@ -52,7 +53,8 @@ def steps_for(stage: str, s: Settings, surveys: list, gold_list) -> list:
         # survey dates: NSV_SURVEY_*_DATE, else the WFM schedule export next to the master (run_silver_s3.sh); CA / IRC standard from D2
         extra = ["--master-project", s.get("MASTER_PROJECT_S3")] if s.get("MASTER_PROJECT_S3") else []
         return [Step(stage, f"silver {v}", ["bash", str(CODE / "silver/run_silver_s3.sh"), *survey_args(v),
-                                             "--bucket", s.get("BUCKET", "dhms-new-stgae"), *extra], root, env, v, warn=(1,))
+                                             "--bucket", s.get("BUCKET", "dhms-new-stgae"), *extra], root, env, v, warn=(1,),
+                     ask_on_warning=False)
                 for v in surveys]
     if stage == "images":
         return [Step(stage, f"images {v}", [py, str(CODE / "images/upload_images.py"), *survey_args(v)], root, env, v,

@@ -17,6 +17,11 @@
 # Survey dates: NSV_SURVEY_END_DATE / NSV_SURVEY_START_DATE when set (the WFM trigger sets them), else looked up in the
 # wfm_survey_schedule export next to the project master in S3 (WFM_SCHEDULE_S3 = another file; set but empty = no lookup).
 #
+# DQ vs D2 (roughness, rutting, potholes): a FAILED DQ does not hold the silver tables back. Every run adds one line
+# upc,zone,phase,cycle,dq_status,log_path  to  s3://<bucket>/<silver>/_dq/dq_status.csv  (PASSED / FAILED; NOT RUN = no D2
+# data to compare); log_path = this run's log, with its dq_mismatches.csv next to it.
+# Exit code: 0 ok, 1 uploaded but DQ FAILED, 3 tables failed (nothing uploaded, line = FAILED), others = download / upload.
+#
 # main.py is NOT changed: this script downloads the UPC to local disk,
 # runs main.py and uploads the output to DHMS/NSV/Silver/.
 # ─────────────────────────────────────────────────────────────────────────────
@@ -231,7 +236,37 @@ export SILVER_S3_ROOT="${S3_OUT_ROOT}"
     "${EXTRA[@]}"
 
 RC=$?
-if [[ "$RC" != 0 ]]; then
+DQ_FAILED_EXIT=10          # main.py: tables fine, only the DQ vs D2 failed -> uploaded as usual
+
+# one line per run in the shared DQ status CSV; a problem here only warns, it never fails the survey
+log_dq_status() {
+  local status="$1" csv_s3="${S3_OUT_ROOT}/_dq/dq_status.csv" csv="${WORK_DIR}/dq_status.csv" log line listed rc f
+  local run_s3="${S3_OUT_ROOT}/_dq/logs/${PART}/$(date +%Y%m%d_%H%M%S)/"
+  for f in run.log dq/dq_summary.csv dq/dq_mismatches.csv; do
+    [[ -f "${LOCAL_OUT}/${f}" ]] || continue
+    aws s3 cp "${LOCAL_OUT}/${f}" "${run_s3}$(basename "$f")" --region "$REGION" --only-show-errors \
+      && [[ "$f" == run.log ]] && log="${run_s3}run.log"
+  done
+  line="${UPC_FOLDER//_//},${ZONE},${PHASE},${CYCLE},${status},${log:-}"
+  echo "  DQ status: ${line}"
+  rm -f "$csv"
+  if ! aws s3 cp "$csv_s3" "$csv" --region "$REGION" --only-show-errors 2>/dev/null; then
+    # a new file only when S3 says there is none (exit 1, no message); any other error must not replace the old lines
+    listed="$(aws s3 ls "$csv_s3" --region "$REGION" 2>&1)"; rc=$?
+    if [[ "$rc" != 1 || -n "$listed" ]]; then
+      echo "  WARNING: ${csv_s3} could not be read - line not added"
+      return 0
+    fi
+    echo "upc,zone,phase,cycle,dq_status,log_path" > "$csv"
+  fi
+  [[ -z "$(tail -c1 "$csv")" ]] || echo >> "$csv"          # last line without a line end (file edited by hand)
+  echo "$line" >> "$csv"
+  aws s3 cp "$csv" "$csv_s3" --region "$REGION" --only-show-errors \
+    && echo "  added to ${csv_s3}" || echo "  WARNING: ${csv_s3} not written - line not added"
+  rm -f "$csv"
+}
+
+if [[ "$RC" != 0 && "$RC" != "$DQ_FAILED_EXIT" ]]; then
   echo "ERROR: Silver validation failed (exit $RC); previous S3 output preserved."
   # the dq report / batch of the failed run go to S3 (Silver/_failed/<part>/), not kept on the EC2 disk
   FAILED_S3="${S3_OUT_ROOT}/_failed/${PART}/"
@@ -241,6 +276,7 @@ if [[ "$RC" != 0 ]]; then
     [[ -n "$LAST_BATCH" ]] && aws s3 cp "$LAST_BATCH" "${FAILED_S3}" --region "$REGION" --only-show-errors || true
     echo "  dq report of the failed run: ${FAILED_S3}"
   fi
+  log_dq_status FAILED
   if [[ "$KEEP_LOCAL" != 1 ]]; then
     rm -rf "${LOCAL_IN}" "${LOCAL_OUT}" "${LOCAL_OUT_ROOT}/_batches" "${WORK_DIR}/master" "${WORK_DIR}/tracker"
     echo "  local copy removed"
@@ -276,7 +312,15 @@ aws s3 ls "${S3_OUT}" --recursive --region "$REGION" \
     | awk '{print "  " $4}' \
     | sed "s#${SILVER_PREFIX}/##"
 
-echo -e "\nmain.py exit code: ${RC} (0 = all ok, 1 = see run.log / batch csv)"
+echo -e "\nDQ vs D2 (roughness, rutting, potholes):"
+if [[ "$RC" == "$DQ_FAILED_EXIT" ]]; then
+  RC=1
+  log_dq_status FAILED
+elif grep -q ",PASS," "${LOCAL_OUT}/dq/dq_summary.csv" 2>/dev/null; then
+  log_dq_status PASSED
+else
+  log_dq_status "NOT RUN"
+fi
 
 # nothing of the survey kept on the EC2 disk: everything is in S3 now (SILVER_KEEP_LOCAL=1 keeps it)
 if [[ "$KEEP_LOCAL" != 1 ]]; then

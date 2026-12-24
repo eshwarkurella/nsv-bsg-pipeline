@@ -71,7 +71,7 @@ def _load_outputs(prj, tables):
             out[t] = pd.read_parquet(f)
     for k, v in (tables or {}).items():
         if v is not None:
-            if len(v):
+            if len(v) or k == 'master_pothole':       # built but empty: D2 potholes are then mismatches
                 out[k] = v
             else:
                 out.pop(k, None)
@@ -302,9 +302,9 @@ def _value_and_breach_checks(prj, tables, summary, mism):
 
 def _pothole_check(prj, tables, summary, mism):
     d2p = prj.read_first('d2', 'pothole') if prj.find_files('d2', 'pothole') else pd.DataFrame()
-    if d2p.empty or 'master_pothole' not in tables or tables['master_pothole'].empty:
+    if d2p.empty or 'master_pothole' not in tables:
         return
-    pot = tables['master_pothole']
+    pot = tables['master_pothole']                          # empty (no potholes in D4): every D2 pothole is a mismatch
     c = list(d2p.columns)
     sev_c = pick(c, 'severity')
     d = pd.DataFrame({'lane': d2p[pick(c, 'lane')].astype(str).str.strip().str.upper(),
@@ -319,6 +319,9 @@ def _pothole_check(prj, tables, summary, mism):
     if common:
         d = d[d['sev'].isin(common)]
         sev_note = f"; D2 rows with severity {'/'.join(sorted(common))} only"
+    elif pot.empty:                                         # D4 may leave Low potholes out (NHAI One: Moderate / High)
+        d = d[~d['sev'].str.contains('low')]
+        sev_note = '; D2 rows with severity Low left out'
     d['bin'] = (d['ch'] // 100 * 100).astype('int64')
     ref = d.groupby(['lane', 'bin'])['area'].sum()
     if pot.empty:
@@ -398,8 +401,12 @@ def run_dq(prj, tables=None):
         if row.get('defect') in absent:
             row['status'] = 'NOT RUN'
             row['note'] = 'No usable D4 measurements; ' + str(row.get('note') or '')
-    # Pothole data is optional and excluded from WFM defect KPIs.
-    # Do not fail the pipeline on unavailable/non-authoritative pothole data.
+    # potholes: a D2 sheet that cannot be compared is a FAIL of this check, never a crash of the DQ
+    try:
+        _pothole_check(prj, tables, summary, mism)
+    except Exception as e:
+        summary.append({**_row('pothole_area', '-', 'pothole', '-', '100 m', 0, 0, 0), 'status': 'FAIL',
+                        'note': f"D2 pothole sheet not comparable: {type(e).__name__}: {e}"})
     res = pd.DataFrame(summary)
     if res.empty:
         print("\nDQ: no D2 data to compare against")

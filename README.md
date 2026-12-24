@@ -51,12 +51,16 @@ Everything comes from the survey's own deliverables — no NSV Activity Tracker:
 | | Scheduled (`--scheduled`) | Manual (default) |
 |---|---|---|
 | step OK | next step | next step |
-| step WARNING (bronze exit 2, silver exit 1, images exit 1) | **stop** | asks *Continue?* |
+| step WARNING (bronze exit 2, images exit 1) | **stop** | asks *Continue?* |
+| silver DQ vs D2 FAILED (silver exit 1: tables uploaded) | **stop** | goes on |
 | step FAILED | **stop** | **stop** |
 | database write | only after a clean check | shows the check, asks *Write to database …?* |
 
 - Every database stage runs its **check first** (the push's dry run); the write runs only without blockers, in one
   transaction (an error rolls it back).
+- **DQ status list:** every silver run adds one line `upc,zone,phase,cycle,dq_status,log_path` to
+  `Silver/_dq/dq_status.csv` (roughness, rutting, potholes vs D2). `FAILED` does not hold the silver tables back unless
+  a table itself failed. `dq_mismatches.csv` with the exact rows is next to the log.
 - `--no-write`: everything, database checks too, never writes.
 - A stop skips everything after it; `--from <stage>` restarts there. One run at a time (lock file).
 - Re-running a survey replaces its rows (silver tables in the DB) / updates them (gold, KPI tables): never doubled.

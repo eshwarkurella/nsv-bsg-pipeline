@@ -7,6 +7,8 @@ import sys
 import textwrap
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 PY = sys.executable
 
@@ -137,3 +139,18 @@ def test_manual_answers(tmp_path, monkeypatch):
 def test_scheduled_stops_when_image_uploads_fail(tmp_path):
     p, calls, out = run(tmp_path, "--scheduled", images=1)
     assert p.returncode == 1 and calls[-1] == "images" and "push_silver" not in calls
+
+
+def test_silver_dq_failed_goes_on_to_gold(tmp_path):
+    """Manual run: a silver DQ warning is not a question, the next stage runs; a scheduled run still stops."""
+    sys.path.insert(0, str(ROOT))
+    from pipeline.runner import Run
+    from pipeline.settings import Settings
+    from pipeline.stages import steps_for
+    from pipeline.surveys import make_survey
+    step = steps_for("silver", Settings({}), [make_survey("A", "1", "1", "N/00001/00001/HR")], None)[0]
+    step.cmd, step.cwd = [PY, "-c", "import sys; sys.exit(1)"], str(tmp_path)
+    for scheduled, goes_on in ((False, True), (True, False)):
+        r = Run(tmp_path / str(scheduled), scheduled=scheduled, no_write=False, db_name="dhms_test")
+        r.ask = lambda q: pytest.fail("asked: " + q)
+        assert r.run_steps([step]) is goes_on and r.results[0][1] == "WARNING"

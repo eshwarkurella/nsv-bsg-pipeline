@@ -53,6 +53,9 @@ PIPELINE = [
 ]
 
 
+DQ_FAILED_EXIT = 10      # every table is fine, only the DQ vs D2 failed: the silver output is still used
+
+
 class _Tee:
     """Print to the console AND the UPC's run.log."""
     def __init__(self, *streams):
@@ -65,6 +68,11 @@ class _Tee:
     def flush(self):
         for st in self.streams:
             st.flush()
+
+
+def _dq_mismatch(row):
+    """Silver differs from D2 (the DQ ran and a check failed); not a table / rule check / DQ crash."""
+    return row['table'] == '(DQ vs D2)' and row['status'] == 'FAIL'
 
 
 def find_projects(root, upc_filter=None):
@@ -186,7 +194,7 @@ def run_project(args, steps, project_dir=None):
             report.append({'upc': prj.upc, 'table': '(rule checks)', 'status': 'FAILED', 'rows': 0, 'breach': None,
                            'error': f"{type(e).__name__}: {e}"})
         if set(config.OUTPUT_TABLES).issubset(results) and not any(
-                r['status'] in ('FAILED', 'FAIL') for r in report):
+                r['status'] in ('FAILED', 'FAIL') and not _dq_mismatch(r) for r in report):
             from common.output import write_table
             context = pd.DataFrame([{
                 'upc': prj.upc_slash, 'zone': prj.zone, 'phase': prj.phase, 'cycle': prj.cycle,
@@ -241,7 +249,7 @@ def main():
           f"DQ FAIL: {int(((rep['table'] == '(DQ vs D2)') & (rep['status'] == 'FAIL')).sum())}")
     if len(bad):
         print(bad.to_string(index=False))
-        sys.exit(1)
+        sys.exit(DQ_FAILED_EXIT if all(_dq_mismatch(r) for r in bad.to_dict('records')) else 1)
 
 
 if __name__ == '__main__':

@@ -242,7 +242,7 @@ These checks run for every UPC and show how many D2 rows the silver output repro
 | breach | CA: flag per lane (`Current Cycle \| L1 Rut Depth`, …). IRC: the IRC sheet has lane values but no flag columns, so the D2 breach is derived — D2 IRC lane value vs the D2 IRC threshold and operator | breach_flag of the same lane + block + standard | the flags are equal |
 | failing_lanes | CA **and** IRC: `Current Cycle \| Roughness / Rutting / Cracking \| Failing Lanes` (Yes / No per block) | `Yes` when any lane of the block has breach_flag = 1 in the 100 m / 1 km table of that standard | equal |
 | d2_sheet | a missing `Comparison as per CA` / `as per IRC` sheet | — | listed as NOT RUN: that standard's rows are not compared (the other sheet is never used instead) |
-| pothole_area | *Potholes* sheet area per lane per 100 m (Delamination excluded) | master_pothole area | the difference is 0.01 sq m or less |
+| pothole_area | *Potholes* sheet area per lane per 100 m (Delamination excluded; no potholes in silver: Low left out too) | master_pothole area | the difference is 0.01 sq m or less |
 
 N-02017-03001-RJ: value 98.3–100 %, breach 99.9–100 %, pothole 100 %; the two `threshold` checks for ravelling (CA, IRC) FAIL because that D2 has no ravelling threshold (34/36).
 

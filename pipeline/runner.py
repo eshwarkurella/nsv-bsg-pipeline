@@ -2,7 +2,7 @@
 
   result of a step     scheduled (--scheduled)          manual (default)
   OK                   go on                            go on
-  WARNING              stop                             ask "continue?"
+  WARNING              stop                             ask "continue?" (silver DQ vs D2 FAILED: go on)
   FAILED               stop                             stop
   DB write             only after a clean check         show the check, ask "write to <db>?"
   --no-write           every write is skipped (checks still run)
@@ -101,7 +101,7 @@ class Run:
                 if self.scheduled:
                     self.stop(f"{step.label}: warning (exit {rc}) — scheduled runs stop on warnings")
                     return False
-                if not self.ask(f"{step.label} finished with a warning (exit {rc}). Continue?"):
+                if step.ask_on_warning and not self.ask(f"{step.label} finished with a warning (exit {rc}). Continue?"):
                     self.stop(f"{step.label}: warning, not continued")
                     return False
         return True
