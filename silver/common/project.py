@@ -242,6 +242,59 @@ def load_master_project(prj):
     return out
 
 
+def load_schedule_dates(prj):
+    """(start, end, note) of the survey from the WFM schedule export (config.WFM_SCHEDULE_PATH), the dates the WFM
+       trigger passes: start = actual_survey_start_date, else actual_start_date; end = scheduled_date.
+       Row: same upc + survey_phase + survey_cycle and a current_status of config.WFM_SCHEDULE_STATUSES (the first one
+       with a row wins, as gold picks the survey_id); deleted rows are left out. Never a guess: no such row, or rows
+       with different end dates → no date, and the note says why."""
+    path = config.WFM_SCHEDULE_PATH
+    if not os.path.exists(path):
+        return None, None, f"schedule file not found ({path})"
+    try:
+        df = (pd.read_parquet(path) if path.lower().endswith('.parquet')
+              else pd.read_csv(path, dtype=str, keep_default_na=False))
+    except Exception as e:
+        return None, None, f"schedule file not readable ({type(e).__name__}: {e})"
+    missing = [c for c in ('upc', 'survey_phase', 'survey_cycle', 'current_status', 'scheduled_date') if c not in df]
+    if missing:
+        return None, None, f"schedule file has no column(s) {', '.join(missing)}"
+
+    def text(col):
+        return df[col].astype('string').fillna('').str.strip() if col in df else pd.Series('', index=df.index)
+
+    def number(col):                                       # 'Phase 1' / '1.0' / 1 → 1
+        return pd.to_numeric(text(col).str.extract(r'(\d+)', expand=False), errors='coerce')
+
+    here = (text('upc').map(_upc_key).eq(_upc_key(prj.upc)) & number('survey_phase').eq(int(prj.phase))
+            & number('survey_cycle').eq(int(prj.cycle)) & text('deleted_at').str.lower().isin(['', 'nat', 'nan', 'none']))
+    survey = f"{prj.upc} phase {prj.phase} cycle {prj.cycle}"
+    if not here.any():
+        return None, None, f"no schedule row for {survey}"
+    status = text('current_status')
+    for want in config.WFM_SCHEDULE_STATUSES:
+        hit = here & status.str.lower().eq(want.lower())
+        if not hit.any():
+            continue
+        # the date as written: a time / time zone behind it never moves it to another day
+        def dates(col):
+            return read_dates(text(col)[hit].str.replace(r'^(\d{4}-\d{1,2}-\d{1,2})[T ].*$', r'\1', regex=True)
+                              .replace('', pd.NA).tolist())
+        ends = dates('scheduled_date')
+        found = sorted(set(ends.dropna()))
+        if not found:
+            return None, None, f"schedule row of {survey} ('{want}') has no scheduled_date"
+        if len(found) > 1:
+            return None, None, (f"{survey} has '{want}' schedule rows with different scheduled_date: "
+                                + ", ".join(str(d.date()) for d in found))
+        starts = dates('actual_survey_start_date')
+        starts = starts.fillna(dates('actual_start_date'))[ends.notna()].dropna().unique()
+        start = pd.Timestamp(starts[0]).date() if len(starts) == 1 else None
+        return start, found[0].date(), f"schedule row '{want}'"
+    return None, None, (f"{survey} is in the schedule, but not as {' / '.join(config.WFM_SCHEDULE_STATUSES)} (status: "
+                        + ", ".join(sorted(set(status[here]) - {''}) or ['empty']) + ")")
+
+
 DATE_YEARS = (1900, 2100)        # a date outside these years is a typo in the delivery (e.g. '202-07-14') -> NaT
 
 
@@ -867,17 +920,24 @@ class Project:
            start = NSV_SURVEY_START_DATE (WFM schedule actual_survey_start_date, else actual_start_date), else the D2
                    'Inputs (Thresholds)' 'Date of Survey'
            end   = NSV_SURVEY_END_DATE (wfm_survey_schedule.scheduled_date) ONLY
+           NSV_SURVEY_END_DATE not set (a manual run) → both are read from the schedule export
+           (load_schedule_dates, config.WFM_SCHEDULE_PATH); a date that is set always wins.
            Never master_upc_project, the D2 comparison sheets, the tracker or D4.
            No end date -> detected_on missing -> Silver stops (Gold identifies a survey by its detected_on)."""
         env_start = read_dates([os.environ.get('NSV_SURVEY_START_DATE') or None]).iloc[0]
         env_end = read_dates([os.environ.get('NSV_SURVEY_END_DATE') or None]).iloc[0]
         start, how = (env_start.date(), "WFM schedule") if pd.notna(env_start) else (None, None)
+        end, end_how = (env_end.date(), "WFM schedule") if pd.notna(env_end) else (None, None)
+        if not os.environ.get('NSV_SURVEY_END_DATE', '').strip() and config.WFM_SCHEDULE_PATH:   # a typo is not replaced
+            s, end, note = load_schedule_dates(self)
+            end_how = f"WFM {note}" if end else f"none ({note})"
+            if start is None and s:
+                start, how = s, f"WFM {note}"
         if start is None:
             d, cell = self.inputs_survey_date
             if d:
                 start, how = d, f"D2 Inputs (Thresholds) Date of Survey ({cell})"
-        end = env_end.date() if pd.notna(env_end) else None
-        src = f"start: {how or 'none'}; end: {'WFM schedule' if end else 'none (end date only from the WFM schedule)'}"
+        src = f"start: {how or 'none'}; end: {end_how or 'none (end date only from the WFM schedule)'}"
         return start, end, src
 
     @cached_property

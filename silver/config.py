@@ -20,6 +20,12 @@ OUTPUT_ROOT     = r"D:\NSV\New_Structure_Data\New_Structure_Output"
 _MASTERS = sorted(_glob.glob(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'master_upc_project*.csv')),
                   key=_os.path.getmtime)
 MASTER_PROJECT_PATH = _MASTERS[-1] if _MASTERS else _os.environ.get('NSV_MASTER_PROJECT', '')
+# WFM survey schedule (DB export wfm_survey_schedule.csv / .parquet, same S3 folder as the project master): survey dates
+# when NSV_SURVEY_END_DATE is not given. Empty = not looked up. --wfm-schedule overrides it.
+WFM_SCHEDULE_PATH = _os.environ.get('NSV_WFM_SCHEDULE', '')
+# current_status of the schedule row, first one preferred (the rule gold uses for survey_id, same env setting)
+WFM_SCHEDULE_STATUSES = [x.strip() for x in (_os.environ.get('SURVEY_ID_STATUSES', '').strip()
+                         or 'Survey Final Approved,Survey Interim Approved').split(',') if x.strip()]
 # output column (dlm_kpi_new tables) ← master_upc_project column. Row = UPC equal to 'upc' (else one of
 # 'alternate_upcs'). UPC not in the master → these columns stay NULL (warning in the log).
 MASTER_PROJECT_COLUMNS = {

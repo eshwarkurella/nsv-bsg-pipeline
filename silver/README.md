@@ -305,7 +305,7 @@ Full column-by-column detail is in `docs/NSV_Silver_Column_Lineage.xlsx`.
 - **PCI** per 10 m = 100 − weighted defect score. The weights are in `config.PCI_WEIGHTS`; the roughness input is IRI (m/km). Blanks are not counted: only 10 m slots with at least one real defect value get a PCI, and 100 m / 1 km PCI is the average of those 10 m values (chainage gaps and all-blank rows are left out, never counted as PCI 100).
 - **Roughness BI** = 630 × IRI^1.12; if IRI is blank, the D4 *Roughness BI* value; if both are blank, NULL (never IRI in its place). The roughness threshold comes from D2 in BI mm/km; a D2 value given as IRI (unit m/km, or below 100) is converted with the same formula and a warning is printed.
 - **Blank end chainage** (D4, NSV cracks) → start + 10 m with a warning; it never stops the run.
-- **Survey date**: the survey end date from the WFM schedule (`NSV_SURVEY_END_DATE`); silver stops without it.
+- **Survey date**: the survey end date from the WFM schedule (`NSV_SURVEY_END_DATE`; not set → `scheduled_date` in the `wfm_survey_schedule` export next to the project master in S3, row = upc + phase + cycle, `Survey Final Approved` before `Survey Interim Approved`); silver stops without it.
 
 ---
 

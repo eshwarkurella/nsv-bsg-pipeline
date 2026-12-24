@@ -49,7 +49,7 @@ def steps_for(stage: str, s: Settings, surveys: list, gold_list) -> list:
                                              "--raw-root", s.get("RAW_S3_ROOT")], root, env, v, warn=(2,))
                 for v in surveys]
     if stage == "silver":
-        # survey dates: WFM schedule env, else D2 Inputs (Thresholds) Date of Survey (nothing else); CA / IRC standard from D2
+        # survey dates: NSV_SURVEY_*_DATE, else the WFM schedule export next to the master (run_silver_s3.sh); CA / IRC standard from D2
         extra = ["--master-project", s.get("MASTER_PROJECT_S3")] if s.get("MASTER_PROJECT_S3") else []
         return [Step(stage, f"silver {v}", ["bash", str(CODE / "silver/run_silver_s3.sh"), *survey_args(v),
                                              "--bucket", s.get("BUCKET", "dhms-new-stgae"), *extra], root, env, v, warn=(1,))

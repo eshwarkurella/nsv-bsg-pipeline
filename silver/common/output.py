@@ -180,6 +180,8 @@ def parse_args(extra=None):
     ap.add_argument('--out', help='Output root (default: config.OUTPUT_ROOT)')
     ap.add_argument('--schema', help='Schema workbook .xlsx (optional)')
     ap.add_argument('--master-project', help='Project master master_upc_project.csv (default: config.MASTER_PROJECT_PATH)')
+    ap.add_argument('--wfm-schedule', help='wfm_survey_schedule.csv / .parquet: survey dates when NSV_SURVEY_END_DATE '
+                                           'is not set (default: config.WFM_SCHEDULE_PATH)')
     ap.add_argument('--no-excel', action='store_true', help='Do not write .xlsx (faster)')
     ap.add_argument('--csv', action='store_true', help='Also write .csv')
     if extra:
@@ -187,6 +189,8 @@ def parse_args(extra=None):
     args = ap.parse_args()
     if args.master_project:
         config.MASTER_PROJECT_PATH = args.master_project
+    if args.wfm_schedule:
+        config.WFM_SCHEDULE_PATH = args.wfm_schedule
     if args.no_excel:
         config.WRITE_EXCEL = False
     if args.csv:

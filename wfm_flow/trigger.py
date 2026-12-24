@@ -220,6 +220,7 @@ def run_survey(cfg, d, o):
     for key, field in (("NSV_SURVEY_START_DATE", "survey_start_date"), ("NSV_SURVEY_END_DATE", "survey_end_date")):
         if d.get(field):
             env[key] = str(d[field])
+    env["WFM_SCHEDULE_S3"] = ""      # the dates come from the live row above, never from the (older) export in S3
     folders, warnings = [], []
     for stage in stages_to_run(cfg, o):
         cmd = [sys.executable, str(RUN_PY), "--scheduled", "--only", stage, "--zone", d["zone"], "--phase", d["phase"],

@@ -14,6 +14,9 @@
 #   ./run_silver_s3.sh --excel
 #   ./run_silver_s3.sh --no-csv
 #
+# Survey dates: NSV_SURVEY_END_DATE / NSV_SURVEY_START_DATE when set (the WFM trigger sets them), else looked up in the
+# wfm_survey_schedule export next to the project master in S3 (WFM_SCHEDULE_S3 = another file; set but empty = no lookup).
+#
 # main.py is NOT changed: this script downloads the UPC to local disk,
 # runs main.py and uploads the output to DHMS/NSV/Silver/.
 # ─────────────────────────────────────────────────────────────────────────────
@@ -35,6 +38,8 @@ UPC="N-02007-11001-HR"
 TRACKER_S3="${TRACKER_S3:-}"
 # Project master (ids) from pipeline.env, unless overridden by --master-project
 MASTER_PROJECT_S3="${MASTER_PROJECT_S3:-}"
+# WFM schedule export: not set = wfm_survey_schedule.csv / .parquet in the folder of the project master; empty = off
+WFM_SCHEDULE_S3="${WFM_SCHEDULE_S3-auto}"
 
 EXCEL=0
 CSV=1
@@ -185,6 +190,26 @@ else
   echo "  WARNING: no MASTER_PROJECT_S3 configured — project ids stay NULL."
 fi
 
+# ── Survey dates: only when the end date is not given ──
+SCHEDULE_ARG=()
+if [[ -z "${NSV_SURVEY_END_DATE:-}" && -n "$WFM_SCHEDULE_S3" ]]; then
+  SCHEDULE_FILES=("$WFM_SCHEDULE_S3")
+  if [[ "$WFM_SCHEDULE_S3" == auto ]]; then
+    SCHEDULE_FILES=()
+    [[ -n "$MASTER_PROJECT_S3" ]] && SCHEDULE_FILES=("${MASTER_PROJECT_S3%/*}/wfm_survey_schedule".{csv,parquet})
+  fi
+  mkdir -p "${WORK_DIR}/master"
+  for f in ${SCHEDULE_FILES[@]+"${SCHEDULE_FILES[@]}"}; do
+    SCHEDULE_LOCAL="${WORK_DIR}/master/$(basename "$f")"
+    if aws s3 cp "$f" "$SCHEDULE_LOCAL" --region "$REGION" --only-show-errors; then
+      SCHEDULE_ARG=(--wfm-schedule "$SCHEDULE_LOCAL")
+      echo "  Survey dates: looked up in ${f}"
+      break
+    fi
+  done
+  [[ ${#SCHEDULE_ARG[@]} -gt 0 ]] || echo "  WARNING: WFM schedule not downloaded (${SCHEDULE_FILES[*]:-no MASTER_PROJECT_S3}) — set NSV_SURVEY_END_DATE"
+fi
+
 EXTRA=()
 [[ "$EXCEL" == 0 ]] && EXTRA+=(--no-excel)
 [[ "$CSV" == 1 ]] && EXTRA+=(--csv)
@@ -202,6 +227,7 @@ export SILVER_S3_ROOT="${S3_OUT_ROOT}"
     --out "${LOCAL_OUT_ROOT}" \
     "${TRACKER_ARG[@]}" \
     "${MASTER_ARG[@]}" \
+    ${SCHEDULE_ARG[@]+"${SCHEDULE_ARG[@]}"} \
     "${EXTRA[@]}"
 
 RC=$?

@@ -39,7 +39,8 @@ IRC is on the 10 m rows only (columns on the same row). Details: `silver/README.
 
 Everything comes from the survey's own deliverables — no NSV Activity Tracker:
 - **survey start / end date:** the WFM schedule (`NSV_SURVEY_START_DATE`, else the D2 *Inputs (Thresholds)* *Date of
-  Survey*; `NSV_SURVEY_END_DATE` only — without an end date silver stops);
+  Survey*; `NSV_SURVEY_END_DATE` — not set: both looked up in the
+  `wfm_survey_schedule` export next to `MASTER_PROJECT_S3`; without an end date silver stops);
   `detected_on` = the end date, the same on every table of the survey (gold groups a survey by it), also the date in
   `display_defect_id`. Dates are read as ISO (`2026-01-08`) or day first (`08-01-2026`);
 - **thresholds and reporting intervals:** D2;
