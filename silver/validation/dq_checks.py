@@ -107,6 +107,13 @@ def _silver_bins(prj, tables, defect, std, lane, g, table=None):
             .groupby('ch').agg(silver=(col, 'first'), silver_breach=('breach_flag', 'first')))
 
 
+def _block_m(prj, std, defect):
+    """1000 or 100: block size of the D2 values, from the interval the tables are built at (Project.d2_interval: the
+       defect's column, else D2 'Inputs (Thresholds)'; else the overall column). Not in D2 at all → 100 m."""
+    iv = prj.d2_interval(std, defect) or prj.d2_interval(std, 'overall') or 100
+    return 1000 if iv >= 1000 else 100
+
+
 def _row(check, std, defect, lane, level, total, matched, skipped, note=''):
     pct = round(100.0 * matched / total, 1) if total else None
     return {'upc': None, 'check': check, 'std': std, 'defect': defect, 'lane': lane, 'level': level,
@@ -164,7 +171,7 @@ def _failing_lanes_checks(prj, tables, summary, mism):
                 summary.append({**_row('failing_lanes', std, defect, '-', '-', 0, 0, 0),
                                 'note': 'no current-cycle reporting interval in D2 (no current data)'})
                 continue
-            g = 1000 if iv[rows].mode().iloc[0] >= 1000 else 100
+            g = _block_m(prj, std, defect)
             level = '1 km' if g == 1000 else '100 m'
             table = f"{prefix}_{'parent' if g == 1000 else 'child_100m'}"
             flag = d2.loc[rows, flc].astype(str).str.strip().str.title()
@@ -208,7 +215,7 @@ def _value_and_breach_checks(prj, tables, summary, mism):
         for defect, (key, flag_kw, _) in VALUE_CHECKS.items():
             if defect == "cracking":
                 continue
-            ric = pick(c, 'current', key, 'reporting interval')
+            g = _block_m(prj, std, defect)
             for lane in lanes:
                 vc = next((x for x in c if norm_name(x).startswith('current') and key in norm_name(x)
                            and norm_name(x).endswith(f'| {lane.lower()}')), None)
@@ -220,8 +227,6 @@ def _value_and_breach_checks(prj, tables, summary, mism):
                 ref = pd.DataFrame({'ch': st, 'd2': val}).dropna()
                 if ref.empty:
                     continue
-                ri = num(d2[ric]).dropna() if ric else pd.Series([100])
-                g = 1000 if (len(ri) and ri.mode().iloc[0] >= 1000) else 100
                 crack100 = defect == 'cracking' and g == 100
                 if crack100:                    # three cracking tables vs D2 100 m (value); breach below
                     _crack_checks(prj, tables, summary, mism, std, lane, ref, skipped)
