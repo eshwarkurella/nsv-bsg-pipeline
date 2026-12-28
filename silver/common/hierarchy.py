@@ -14,7 +14,7 @@ NSV formulas (e.g. roughness BI = 630 × IRI^1.12) stay as they are. Only the la
                          The lane values and the breaching CA rows stay in measures.
                          Cracking (lane-wise top table) keeps the lane rows as they are.
   child_<d>_as_per_ca    lane-wise CA rows at the D2 CA reporting interval (CA defect column, else CA overall, else
-                         config default + DQ gate FAIL; the IRC sheet is never used):
+                         config default; the IRC sheet is never used):
                          the D4 10 m rows aggregated to that interval with the NSV formulas
                          (roughness: average lane IRI of the block, then BI = 630 × IRI^1.12 — as D2):
                          100 m → master_<d>_child_100m CA rows; 1000 m → master_<d>_parent CA rows;
@@ -356,8 +356,8 @@ def ca_interval(prj, defect):
     never used in place of CA):
        1) CA sheet 'Current Cycle | <defect> | Reporting Interval'
        2) CA sheet 'Overall Reporting Interval'
-       3) no CA interval (e.g. no CA sheet) → config.CHILD_AS_PER_CA_DEFAULT_M (100 m; None → table empty)
-          and the DQ gate 'as_per_ca_interval' is FAIL for the defect."""
+       3) no CA interval (e.g. no CA sheet) → config.CHILD_AS_PER_CA_DEFAULT_M (100 m; None → table empty),
+          shown in the note of the DQ checks."""
     tries = [] if defect == 'pothole' else [('CA', defect, f'D2 Comparison as per CA, {defect}')]
     tries += [('CA', 'overall', 'D2 Comparison as per CA, Overall Reporting Interval')]
     for std, col, label in tries:

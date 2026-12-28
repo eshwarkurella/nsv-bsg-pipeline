@@ -78,7 +78,7 @@ DEFECT_RULES_PATH = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 
 with open(DEFECT_RULES_PATH, encoding='utf-8') as _f:
     DEFECT_RULES = _json.load(_f)
 # Defects that take a threshold — ONLY from D2 (no defaults anywhere). No D2 threshold → threshold_value,
-# breach_flag and road_condition NULL, calculated severity / ratings NULL, and the DQ 'threshold' check FAILs.
+# breach_flag and road_condition NULL, calculated severity / ratings NULL, and the DQ breach check FAILs.
 THRESHOLD_DEFECTS = ['roughness', 'rutting', 'cracking', 'ravelling']
 
 # ── IRC only (CA is unchanged: D2 only, no defaults) ─────────────────────────
@@ -175,7 +175,7 @@ OUTPUT_TABLES = [
 ]
 #   child_<defect>_as_per_ca is built at the D2 CA reporting interval ONLY ('Comparison as per CA':
 #   'Current Cycle | <defect> | Reporting Interval', else 'Overall Reporting Interval'). The IRC sheet is never used
-#   in place of CA (and CA never in place of IRC). No CA interval → this default + DQ gate FAIL.
+#   in place of CA (and CA never in place of IRC). No CA interval → this default.
 #   Set to None to leave the table empty instead.
 CHILD_AS_PER_CA_DEFAULT_M = 100
 

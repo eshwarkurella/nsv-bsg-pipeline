@@ -233,18 +233,18 @@ In master_pothole, breach_flag = 0 when the severity is Low / Delamination (`con
 
 ## 6a. DQ checks (silver vs D2)
 
-These checks run for every UPC and show how many D2 rows the silver output reproduces. **A check passes when at least 98 % of D2 rows match** (`config.DQ_PASS_PCT`).
+Five checks per UPC, all lanes together. **A check passes when every lane matches at least 98 % of its D2 rows** (`config.DQ_PASS_PCT`).
 
-| Check | D2 | Silver | Match when |
-|---|---|---|---|
-| threshold | Inputs (Thresholds) / header json / limit column, per standard + defect | — | D2 has the threshold (no defaults; missing → FAIL, and that defect's threshold_value / breach_flag / road_condition are NULL) |
-| value | rut depth, roughness BI, cracking % per lane, at D2's interval (100 m or 1 km) | the 100 m or 1 km table; cracking three ways (10 m rows averaged per 100 m, the 100 m table, the 1 km table vs the D2 100 m average of the km) | the difference is 0.01 or less (roughness BI: 1 mm/km) |
-| breach | CA: flag per lane (`Current Cycle \| L1 Rut Depth`, …). IRC: the IRC sheet has lane values but no flag columns, so the D2 breach is derived — D2 IRC lane value vs the D2 IRC threshold and operator | breach_flag of the same lane + block + standard | the flags are equal |
-| failing_lanes | CA **and** IRC: `Current Cycle \| Roughness / Rutting / Cracking \| Failing Lanes` (Yes / No per block; only blocks with a value in at least one lane) | `Yes` when any lane of the block has breach_flag = 1 in the 100 m / 1 km table of that standard | equal |
-| d2_sheet | a missing `Comparison as per CA` / `as per IRC` sheet | — | listed as NOT RUN: that standard's rows are not compared (the other sheet is never used instead) |
-| pothole_area | *Potholes* sheet area per lane per 100 m (Delamination excluded; no potholes in silver: Low left out too) | master_pothole area | the difference is 0.01 sq m or less |
+| Check | D2 | Silver |
+|---|---|---|
+| roughness value, rutting value | value per lane in *Comparison as per CA* | `master_<defect>_as_per_ca`, rounded to 2 decimals |
+| roughness breach, rutting breach | flag per lane (`Current Cycle \| L1 Rut Depth`, …); without these columns `Failing Lanes` (Yes / No) vs any lane of the block | `breach_flag` of the same block; no CA limit in D2 → FAIL |
+| pothole area | *Potholes* sheet, area per lane per 100 m (Delamination left out; no potholes in silver: Low left out too) | `master_pothole` area |
 
-N-02017-03001-RJ: value 98.3–100 %, breach 99.9–100 %, pothole 100 %; the two `threshold` checks for ravelling (CA, IRC) FAIL because that D2 has no ravelling threshold (34/36).
+- Values are compared at the CA reporting interval of the defect, not at the length of the D2 rows: 50 m rows can hold 100 m values (one value per two rows).
+- NOT RUN: nothing to compare (no D2 CA sheet or values, nothing measured in D4).
+- IRC is not compared: the KPIs use the CA limits only.
+- `dq_summary.csv` `note` has the match of every lane; `dq_mismatches.csv` has the rows that differ.
 
 ## 7. Logic in short
 

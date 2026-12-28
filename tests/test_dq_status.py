@@ -25,18 +25,17 @@ def potholes(tmp_path, d2, silver):
     (d / "d4").mkdir()
     pd.DataFrame(d2, columns=["Chainage (m)", "Lane No.", "Area (in Sq m)", "Severity"]).to_csv(
         d / "d2/d2_comparison_potholes.csv", index=False)
-    summary = []
-    dq_checks._pothole_check(Project(str(d), output_root=str(tmp_path / "out")), {"master_pothole": pd.DataFrame(
-        silver, columns=["start_chainage", "lane", "area_sqm", "severity"])}, summary, [])
-    return {r["lane"]: r["status"] for r in summary}
+    r = dq_checks._pothole_check(Project(str(d), output_root=str(tmp_path / "out")), {"master_pothole": pd.DataFrame(
+        silver, columns=["start_chainage", "lane", "area_sqm", "severity"])}, [])
+    return r["status"]
 
 
 def test_potholes(tmp_path):
     d2 = [[100, "L1", 0.5, "High"], [900, "L1", 0.1, "Low"], [900, "R1", 0.1, "Delamination"]]
-    assert potholes(tmp_path / "same", d2, [[110, "L1", 0.5, "High"]]) == {"L1": "PASS"}
-    assert potholes(tmp_path / "area", d2, [[110, "L1", 0.9, "High"]]) == {"L1": "FAIL"}
-    assert potholes(tmp_path / "none", d2, []) == {"L1": "FAIL"}                # in D2, not in D4
-    assert potholes(tmp_path / "low", d2[1:], []) == {}                         # D4 leaves Low / Delamination out
+    assert potholes(tmp_path / "same", d2, [[110, "L1", 0.5, "High"]]) == "PASS"
+    assert potholes(tmp_path / "area", d2, [[110, "L1", 0.9, "High"]]) == "FAIL"
+    assert potholes(tmp_path / "none", d2, []) == "FAIL"                # in D2, not in D4
+    assert potholes(tmp_path / "low", d2[1:], []) == "NOT RUN"                         # D4 leaves Low / Delamination out
 
 
 # ── main.py exit code ────────────────────────────────────────────────────────

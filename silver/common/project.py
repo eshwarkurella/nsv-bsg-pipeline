@@ -649,7 +649,7 @@ def resolve_thresholds(prj):
             ops[('irc', d)] = config.IRC_DEFAULT_OPERATOR
         if thr['irc'][d] is not None and ('irc', d) not in ops:
             ops[('irc', d)] = config.IRC_DEFAULT_OPERATOR
-    # 5) CA: NO defaults — a defect with no D2 CA threshold stays None (DQ 'threshold' check flags it)
+    # 5) CA: NO defaults — a defect with no D2 CA threshold stays None (the DQ breach check FAILs)
     for std in ['ca', 'irc']:
         for d in DEFECTS:
             if thr[std][d] is None:
