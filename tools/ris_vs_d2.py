@@ -16,6 +16,7 @@ Only reads; writes ris_vs_d2.xlsx (sheets Summary and Lanes) next to results.csv
 """
 import io
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -134,6 +135,8 @@ class Files:
     def __init__(self, s3, s):
         self.s3 = s3
         self.silver, self.gold = s.silver_s3, s.get("GOLD_SURVEY_ROOT")
+        # gold's own setting: set but empty = the files directly in the survey's gold folder (as push_gold reads them)
+        self.latest = os.environ.get("RIS_KPI_LATEST_FOLDER", s.values.get("RIS_KPI_LATEST_FOLDER", "Latest")).strip().strip("/")
         self.bronze = (s.get("BRONZE_ROOT") or f"s3://{s.get('BUCKET', 'dhms-new-stgae')}/"
                        f"{s.get('BRONZE_PREFIX', 'DHMS/NSV/Bronze')}").rstrip("/")
 
@@ -155,7 +158,7 @@ class Files:
         return json.loads(self.read(f"s3://{bucket}/{names[-1]}")), note
 
     def view(self, v):
-        data = self.read(f"{gold_folder(self.gold, v)}/Latest/ris_view_data.csv")
+        data = self.read("/".join(x for x in (gold_folder(self.gold, v), self.latest, "ris_view_data.csv") if x))
         if data is None:
             return None
         df = pd.read_csv(io.BytesIO(data), dtype=str)
