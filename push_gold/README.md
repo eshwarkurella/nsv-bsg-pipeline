@@ -7,6 +7,9 @@ A standalone script, not part of the `ris-kpi` pipeline. It pushes the latest go
 | `s3://dhms-new-stgae/DHMS/NSV/Gold/Latest/ris_view_data.csv` | `ris_view_kpi` | — |
 | `s3://dhms-new-stgae/DHMS/NSV/Gold/Latest/ris_trends_data.csv` | `ris_trends_kpi` | `phase`, `cycle` |
 
+The folder is `<S3_GOLD_OUTPUT_DIR>/Latest`. `RIS_KPI_LATEST_FOLDER=` (set but empty) reads the files directly in
+`S3_GOLD_OUTPUT_DIR`; with `GOLD_SURVEY_ROOT` set, that is the survey's own folder (`Gold/Processed_surveys/.../UPC=/`).
+
 Rows are matched on `id`:
 - **`id` already in the DB:** UPDATE every pushed column except `id` and `created_at`.
 - **`id` not in the DB:** INSERT the whole row.

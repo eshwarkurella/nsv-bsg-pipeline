@@ -93,9 +93,12 @@ def db_settings():
 
 
 def source_dir():
-    """Folder of the CSVs: <S3_GOLD_OUTPUT_DIR>/Latest (same .env key as the ris_kpi run), else DEFAULT_SOURCE_DIR."""
+    """Folder of the CSVs: <S3_GOLD_OUTPUT_DIR>/Latest (same .env key as the ris_kpi run), else DEFAULT_SOURCE_DIR.
+    RIS_KPI_LATEST_FOLDER names the folder instead of Latest, as in the ris_kpi run; set but empty = the CSVs are
+    directly in S3_GOLD_OUTPUT_DIR (Gold/Processed_surveys/Zone=/Phase=/Cycle=/UPC=/<table>.csv)."""
     gold = (os.environ.get("S3_GOLD_OUTPUT_DIR") or "").strip().rstrip("/")
-    return f"{gold}/Latest" if gold else DEFAULT_SOURCE_DIR
+    latest = os.environ.get("RIS_KPI_LATEST_FOLDER", "Latest").strip().strip("/")
+    return "/".join(x for x in (gold, latest) if x) if gold else DEFAULT_SOURCE_DIR
 
 
 def read_csv(source):
