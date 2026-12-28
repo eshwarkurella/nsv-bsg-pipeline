@@ -442,6 +442,8 @@ def find_meta(prj, *must):
     if not os.path.isdir(meta):
         return None
     hits = sorted(f for f in os.listdir(meta) if f.endswith('.json') and all(m in f.lower() for m in must))
+    if len(hits) > 1:
+        print(f"  WARNING: {len(hits)} D2 files for {' '.join(must)}: {hits} - using {hits[-1]}")
     return os.path.join(meta, hits[-1]) if hits else None
 
 
@@ -480,6 +482,9 @@ def read_inputs_thresholds(prj):
         value = _num(grid.get((r, val_col)))
         if value is None:
             continue
+        if (std, defect) in out and out[(std, defect)]['value'] != value:
+            print(f"  WARNING: {std.upper()} {defect} threshold is in D2 more than once: "
+                  f"{out[(std, defect)]['value']:g} and {value:g} (row {r}) - using {value:g}")
         out[(std, defect)] = {'value': value,
                               'operator': {'≥': '>=', '≤': '<='}.get(op, op),
                               'unit': grid.get((r, unit_col)),

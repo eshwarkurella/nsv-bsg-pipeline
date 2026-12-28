@@ -283,6 +283,8 @@ def _resolve_sheets(wb, wb_key, sheet_cfgs, entry):
     Decide which sheet of the file is which configured sheet. Returns (to_read, extras):
       to_read  [(result key, config key, sheet name)]   read with that config key's settings + schema
       extras   [sheet names not in the config]           saved as found (settings.EXTRACT_UNMATCHED)
+    Hidden sheets are not read ('Rigid - Inputs (Thresholds)' hidden, 'Flexible - ...' visible: only Flexible counts).
+    Exception, with a warning: a configured sheet that no visible sheet matches is taken from the hidden ones.
     Rules, in order:
       1. by name (exact / normalized / contained / fuzzy, '1km' = '1000m' - see matching.py)
       2. several sheets look like ONE configured sheet ('Rigid - Comparison as per CA' + 'Flexible - ...'):
@@ -291,7 +293,9 @@ def _resolve_sheets(wb, wb_key, sheet_cfgs, entry):
       4. still missing: 'missing' (an error) or 'optional_missing' (config "optional": True)
     """
     names = {key: cfg["sheet_names"] for key, cfg in sheet_cfgs.items()}
-    found, missing, extras = identify_names(wb.sheet_names, names, settings.FUZZY_THRESHOLD,
+    hidden = list(wb.hidden_sheets)
+    visible = [n for n in wb.sheet_names if n not in hidden]
+    found, missing, extras = identify_names(visible, names, settings.FUZZY_THRESHOLD,
                                             label=f"sheet in '{wb.file_name}'", is_file=False, quiet=True)
     entry["unexpected_sheets"] = list(extras)
     to_read = [(key, key, name) for key, name in found.items()]
@@ -307,10 +311,27 @@ def _resolve_sheets(wb, wb_key, sheet_cfgs, entry):
                 extras.remove(name)
                 to_read.append((f"{key}__{safe_name(name)}", key, name))
 
+    # ---- hidden sheets: only for a configured sheet that no visible sheet matches ----
+    for key in [k for k in missing if not sheet_cfgs[k].get("skip")]:
+        alike = [n for n in hidden if _best_key(n, names) == key]
+        if not alike:
+            continue
+        logger.warning(f"[{wb_key}/{key}] no visible sheet like '{names[key][0]}' - hidden sheet(s) used: {alike}")
+        missing.remove(key)
+        hidden = [n for n in hidden if n not in alike]
+        if len(alike) == 1:
+            to_read.append((key, key, alike[0]))
+        else:
+            entry["sheets"][key] = {"status": "split_into_variants", "variants": alike}
+            to_read += [(f"{key}__{safe_name(n)}", key, n) for n in alike]
+    if hidden:
+        logger.warning(f"[{wb_key}] hidden sheet(s) not read: {hidden}")
+        entry["hidden_sheets_not_read"] = hidden
+
     # ---- 3. one required sheet missing, one sheet left with a default name ('Sheet1') or the file has one
     #         sheet only: that is the one (a real name like 'IRI' is never taken for another sheet) ----
     required = [k for k in missing if not sheet_cfgs[k].get("optional") and not sheet_cfgs[k].get("skip")]
-    if len(required) == 1 and len(extras) == 1 and (len(wb.sheet_names) == 1
+    if len(required) == 1 and len(extras) == 1 and (len(visible) == 1
                                                      or re.fullmatch(r"sheet\s*\d*", extras[0].strip().lower())):
         key, name = required[0], extras.pop()
         logger.warning(f"[{wb_key}/{key}] '{names[key][0]}' not found by name - the only other sheet '{name}' is used")
@@ -328,6 +349,13 @@ def _resolve_sheets(wb, wb_key, sheet_cfgs, entry):
             f"[{wb_key}/{key}] {'optional ' if optional else ''}sheet not in '{wb.file_name}' (expected like "
             f"'{names[key][0]}')" + (f" - {entry['sheets'][key]['closest']}" if scores else ""))
     return to_read, extras
+
+
+def _best_key(sheet_name, names):
+    """The configured sheet this name resembles most, None when no name is close enough."""
+    scores = {key: match_score(sheet_name, aliases, is_file=False) for key, aliases in names.items()}
+    best = max(scores, key=scores.get)
+    return best if scores[best] >= settings.FUZZY_THRESHOLD else None
 
 
 def _extract_sheet(run, wb, wb_key, sheet_key, sheet_name, options, check_nulls, result, meta):

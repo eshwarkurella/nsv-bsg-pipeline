@@ -2,7 +2,7 @@
 excel.py - read Excel workbooks. Reading only: no checks, no saving.
 
     wb = ExcelWorkbook(file_name, data_bytes)
-    wb.sheet_names
+    wb.sheet_names, wb.hidden_sheets              hidden_sheets: the ones Excel does not show
     table = wb.read_table(sheet_name, options)     -> Table (header found, merged cells handled)
     wb.read_cells(sheet_name, columns="A:G")       -> every non-empty cell, for report-style sheets
     wb.read_formulas(sheet_name, table)            -> {column: {excel_row: "=formula"}}
@@ -108,6 +108,7 @@ class ExcelWorkbook:
         self.sheet_names = list(self._excel.sheet_names)
         self._zip = _open_zip(data)                              # None for old .xls files
         self._xml_paths = _sheet_xml_paths(self._zip) if self._zip else {}
+        self.hidden_sheets = _hidden_sheets(self._zip) if self._zip else []   # .xls: not known, all count as visible
         self._formula_book = None                                # opened only if a sheet has formulas
 
     def close(self):
@@ -300,6 +301,16 @@ def _open_zip(data):
         return zipfile.ZipFile(io.BytesIO(data))
     except zipfile.BadZipFile:                       # .xls (old binary format): no merges / formulas info
         return None
+
+
+def _hidden_sheets(zf):
+    """Names of the hidden / very hidden sheets."""
+    try:
+        book = ET.fromstring(zf.read("xl/workbook.xml"))
+    except KeyError:
+        return []
+    return [el.get("name") for el in book.iter()
+            if el.tag.endswith("}sheet") and el.get("state", "visible") != "visible"]
 
 
 def _sheet_xml_paths(zf):
