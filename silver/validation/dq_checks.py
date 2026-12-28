@@ -15,7 +15,8 @@ For every check:  D2 rows (numeric) · matched · match % · PASS when match % �
                      D2 IRC lane value vs the D2 IRC threshold with its operator
   failing_lanes  CA AND IRC: D2 'Current Cycle | Roughness / Rutting / Cracking | Failing Lanes' (Yes / No per block)
              vs silver: 'Yes' when ANY lane of that block has breach_flag = 1 in the 100 m (or 1 km) table of the
-             same standard. Only D2 rows that carry the defect's current-cycle reporting interval are used.
+             same standard. Only D2 rows that carry the defect's current-cycle reporting interval and a value in at
+             least one lane are used (unfilled template rows still show a 'No' from their formula).
   d2_sheet   a missing 'Comparison as per CA' / 'as per IRC' sheet is listed as NOT RUN: that standard's silver rows
              are not compared with D2 (the other sheet is never used in its place)
   pothole    D2 'Potholes' sheet area per lane per 100 m vs master_pothole area   |diff| ≤ DQ_AREA_TOLERANCE
@@ -26,6 +27,7 @@ Writes  <UPC output>/dq/dq_summary.csv     one row per check
 Run alone (after the tables were written):  python validation/dq_checks.py
 """
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -175,9 +177,15 @@ def _failing_lanes_checks(prj, tables, summary, mism):
             level = '1 km' if g == 1000 else '100 m'
             table = f"{prefix}_{'parent' if g == 1000 else 'child_100m'}"
             flag = d2.loc[rows, flc].astype(str).str.strip().str.title()
+            lane_cols = [x for x in c if norm_name(x).startswith('current') and val_grp in norm_name(x)
+                         and re.search(r'\| [lr]\d+$', norm_name(x))]
+            measured = (d2.loc[rows, lane_cols].apply(num).notna().any(axis=1) if lane_cols
+                        else pd.Series(True, index=flag.index))
+            unmeasured = int((~measured & flag.isin(['Yes', 'No'])).sum())
+            flag = flag[measured]
             ok_val = flag.isin(['Yes', 'No'])
             skipped = int((~ok_val).sum())
-            ref = pd.DataFrame({'bin': (st[rows][ok_val] // g * g), 'd2': flag[ok_val]}).dropna(subset=['bin'])
+            ref = pd.DataFrame({'bin': (st[flag.index][ok_val] // g * g), 'd2': flag[ok_val]}).dropna(subset=['bin'])
             ref['bin'] = ref['bin'].astype('int64')
             if table not in tables:
                 summary.append({**_row('failing_lanes', std, defect, '-', level, 0, 0, skipped),
@@ -197,7 +205,8 @@ def _failing_lanes_checks(prj, tables, summary, mism):
             ok = j['d2'] == j['silver']
             summary.append(_row('failing_lanes', std, defect, '-', level, len(j), int(ok.sum()), skipped,
                                 note=f"{table}: Yes when any lane has breach_flag = 1 "
-                                     f"(D2 Yes {int((j['d2'] == 'Yes').sum()):,}, silver Yes {int((j['silver'] == 'Yes').sum()):,})"))
+                                     f"(D2 Yes {int((j['d2'] == 'Yes').sum()):,}, silver Yes {int((j['silver'] == 'Yes').sum()):,})"
+                                     + (f"; {unmeasured:,} D2 rows without any lane value not compared" if unmeasured else '')))
             for _, q in j[~ok].iterrows():
                 mism.append({'check': 'failing_lanes', 'std': std, 'defect': defect, 'lane': '-', 'level': level,
                              'bin_start': int(q['bin']), 'd2_value': q['d2'], 'silver_value': q['silver'],
