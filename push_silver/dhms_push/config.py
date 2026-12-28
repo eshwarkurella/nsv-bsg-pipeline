@@ -32,6 +32,14 @@ TARGETS = [
     ("geometry_child", "geometry_child", "Geometry"),
     # DL (master_line_dl, child_line_dl, master_point): not included yet
 ]
+# Groups never pushed by default: their tables are neither deleted nor inserted. --tables with the table name still
+# pushes one of them.
+SKIPPED_GROUPS = {"Cracking", "Ravelling"}
+
+
+def push_targets(wanted=None) -> list:
+    """TARGETS of a push: the named tables, else every table outside SKIPPED_GROUPS."""
+    return [t for t in TARGETS if (t[0] in wanted if wanted else t[2] not in SKIPPED_GROUPS)]
 
 # ── master_pothole: only real potholes are pushed (push.py --all-potholes pushes every row) ─────────────────
 #   kept when area_sqm > POTHOLE_MIN_AREA_SQM AND nsv.max_depth_mm > POTHOLE_MIN_DEPTH_MM; blank area / depth -> dropped

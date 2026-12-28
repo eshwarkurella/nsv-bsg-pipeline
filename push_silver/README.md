@@ -15,6 +15,9 @@ Works with the output of both pipelines (`<UPC>/dlm_kpi_new/*.parquet`):
 | Ravelling | `master_ravelling`, `master_ravelling_10m` | same (old format only) |
 | Geometry | `geometry_parent`, `geometry_child` | same |
 
+**Cracking and ravelling are not pushed** (`SKIPPED_GROUPS` in `dhms_push/config.py`): their rows in the database are
+neither deleted nor inserted. `--tables` with the table name still pushes them.
+
 DL tables (`master_line_dl`, `child_line_dl`, `master_point`) are not included yet. The list is `TARGETS` in
 `dhms_push/config.py`.
 

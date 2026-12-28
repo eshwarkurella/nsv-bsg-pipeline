@@ -55,7 +55,8 @@ def main() -> int:
     ap.add_argument("--silver", required=True, help="UPC folder or its dlm_kpi_new folder (local or s3://)")
     ap.add_argument("--db", help="Database name (overrides DB_NAME in .env)")
     ap.add_argument("--schema", help="Schema (overrides DB_SCHEMA in .env)")
-    ap.add_argument("--tables", help="Comma-separated database table names (default: all in dhms_push/config.py)")
+    ap.add_argument("--tables", help="Comma-separated database table names (default: dhms_push/config.py "
+                                     "without SKIPPED_GROUPS: cracking, ravelling)")
     ap.add_argument("--mode", choices=["replace", "append"], default="replace",
                     help="replace (default): delete this survey's rows first; append: insert only")
     ap.add_argument("--apply", action="store_true", help="Really write. Without it: dry run, nothing is written")
@@ -79,7 +80,7 @@ def main() -> int:
 
     db = config.load_db_settings(a.db, a.schema)
     wanted = {t.strip() for t in a.tables.split(",")} if a.tables else None
-    targets = [t for t in config.TARGETS if not wanted or t[0] in wanted]
+    targets = config.push_targets(wanted)
     if wanted and len(targets) != len(wanted):
         print(f"Unknown table(s): {sorted(wanted - {t[0] for t in config.TARGETS})} (see dhms_push/config.py)")
         return 2
@@ -111,6 +112,8 @@ def main() -> int:
 
     print(f"{'APPLY' if a.apply else 'DRY RUN'} | database {db.name} | schema {db.schema} | host {db.host} | mode {a.mode}")
     print(f"Silver  {folder}")
+    if not wanted:
+        print(f"Groups  not pushed: {', '.join(sorted(config.SKIPPED_GROUPS)) or 'none'} (config.SKIPPED_GROUPS)")
     if upc_note:
         print(upc_note)
     if pot_note:
