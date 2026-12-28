@@ -16,7 +16,7 @@ Why the code behaves the way it does. Add a line whenever a rule changes.
 | 8 | Legend / description rows in headers | (`info_rows`) not part of column names; saved to `data_dictionary.json`. E.g. D2 thresholds row, Defect Report `Good/Poor` row, NHAI One code descriptions. |
 | 9 | Side tables / dropdown lists next to a table | Excluded with `columns: "A:G"`; side areas saved cell by cell with `cells: "I:M"` when they carry information. |
 | 10 | Report sheets (D2 Summary, Inputs (Thresholds)) | Saved cell by cell as JSON (`kind: "cells"`). |
-| 10b | Hidden sheets | Not read (`hidden_sheets_not_read` in the manifest). Only when no visible sheet matches a configured sheet is a hidden one used, with a warning. |
+| 10b | Hidden sheets | Not read (`hidden_sheets_not_read` in the manifest). Only when no visible sheet matches a configured sheet is a hidden one used, with a warning. Sheets saved cell by cell also list their `hidden_rows`: silver takes no threshold from them. |
 | 11 | D2 Validation Checks | Extracted as a table (`I:P`) + left blocks as cells (`A:G`). No action taken on its PASS/FAIL. |
 | 12 | D2 Instructions Guide, Remarks Dictionary | Not extracted (`skip: True`). |
 | 13 | CRRI formula-only rows (unfilled template rows) | Saved as-is; counted in `profile.json` (`formula_only_rows`) and warned in the log. |

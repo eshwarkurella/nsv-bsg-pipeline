@@ -447,7 +447,46 @@ def find_meta(prj, *must):
     return os.path.join(meta, hits[-1]) if hits else None
 
 
+def _block_pavement(grid, rows, hdr):
+    """'Asphalt' / 'Cement Concrete' of the block whose header is row hdr, from its title in column A
+       ('FLEXIBLE PAVEMENT' / 'RIGID PAVEMENT'); None without such a title."""
+    for r in sorted((r for r in rows if r <= hdr), reverse=True):
+        title = str(grid.get((r, 1), '')).lower()
+        if _defect(title):                           # the block above starts here
+            return None
+        if 'flexible' in title or 'rigid' in title:
+            return 'Asphalt' if 'flexible' in title else 'Cement Concrete'
+    return None
+
+
+def _pick_threshold(prj, std, defect, found):
+    """One of the values D2 gives for a defect (found = [{value, row, pavement, ...}], in sheet order):
+       the block of the road's pavement when the whole road has one pavement type, else the last one (WARNING)."""
+    if len({f['value'] for f in found}) == 1:
+        return found[-1]
+    listed = ', '.join(f"{f['value']:g} (row {f['row']}{', ' + f['pavement'] if f['pavement'] else ''})" for f in found)
+    pav = getattr(prj, 'd4_pavement', None)
+    road = set(pav['pavement_type'].dropna()) if pav is not None and len(pav) else set()
+    match = [f for f in found if len(road) == 1 and f['pavement'] in road]
+    if len({f['value'] for f in match}) == 1:
+        print(f"  {std.upper()} {defect} threshold: D2 has {listed} - the road is {match[-1]['pavement']}: "
+              f"{match[-1]['value']:g}")
+        return match[-1]
+    print(f"  WARNING: {std.upper()} {defect} threshold is in D2 more than once: {listed}; pavement of the road: "
+          f"{', '.join(sorted(road)) or 'unknown'} - using {found[-1]['value']:g}")
+    return found[-1]
+
+
 def read_inputs_thresholds(prj):
+    """({(standard, defect): {value, operator, unit, interval_m}}, path) of the D2 'Inputs (Thresholds)' sheet.
+       Hidden rows (hidden_rows of the bronze JSON) do not count when the standard has visible ones; a sheet with a
+       Flexible and a Rigid block: see _pick_threshold."""
+    if '_inputs_thresholds' not in prj.__dict__:
+        prj.__dict__['_inputs_thresholds'] = _read_inputs_thresholds(prj)
+    return prj.__dict__['_inputs_thresholds']
+
+
+def _read_inputs_thresholds(prj):
     path = find_meta(prj, 'threshold', 'cells')
     if not path:
         return {}, None
@@ -459,8 +498,9 @@ def read_inputs_thresholds(prj):
         if r is not None and c.get('value') not in (None, ''):
             grid[(r, col)] = c['value']
     rows = sorted({r for r, _ in grid})
+    hidden = set(data.get('hidden_rows') or [])
 
-    out = {}
+    found = {}
     for r in rows:
         label = grid.get((r, 1))                     # column A = defect name
         defect = _defect(label) if label is not None else None
@@ -482,13 +522,22 @@ def read_inputs_thresholds(prj):
         value = _num(grid.get((r, val_col)))
         if value is None:
             continue
-        if (std, defect) in out and out[(std, defect)]['value'] != value:
-            print(f"  WARNING: {std.upper()} {defect} threshold is in D2 more than once: "
-                  f"{out[(std, defect)]['value']:g} and {value:g} (row {r}) - using {value:g}")
-        out[(std, defect)] = {'value': value,
-                              'operator': {'≥': '>=', '≤': '<='}.get(op, op),
-                              'unit': grid.get((r, unit_col)),
-                              'interval_m': _num(grid.get((r, int_col))) if int_col else None}
+        found.setdefault((std, defect), []).append({
+            'value': value, 'operator': {'≥': '>=', '≤': '<='}.get(op, op), 'unit': grid.get((r, unit_col)),
+            'interval_m': _num(grid.get((r, int_col))) if int_col else None,
+            'row': r, 'pavement': _block_pavement(grid, rows, hdr)})
+
+    out = {}
+    shown = {std for (std, _), fs in found.items() if any(f['row'] not in hidden for f in fs)}
+    for (std, defect), fs in found.items():
+        if std in shown:
+            skipped = [f for f in fs if f['row'] in hidden]
+            if skipped:
+                print(f"  {std.upper()} {defect} threshold: hidden row(s) not used: "
+                      + ', '.join(f"{f['value']:g} (row {f['row']})" for f in skipped))
+            fs = [f for f in fs if f['row'] not in hidden]
+        if fs:
+            out[(std, defect)] = _pick_threshold(prj, std, defect, fs)
     return out, path
 
 

@@ -437,7 +437,7 @@ def _save_cells(run, wb, wb_key, sheet_key, sheet_name, columns, result):
     """Report-style sheet (or a side area of a sheet): every non-empty cell with its address."""
     cells = wb.read_cells(sheet_name, columns)
     content = {"sheet_name": sheet_name, "columns": columns or "all",
-               "merged_cells": wb.merged_refs(sheet_name), "cells": cells}
+               "merged_cells": wb.merged_refs(sheet_name), "hidden_rows": wb.hidden_rows(sheet_name), "cells": cells}
     area = [columns.replace(":", "")] if columns else []                 # e.g. 'IM' for columns I:M
     path = run.save_json(content, wb_key, sheet_key, *area, "cells")
     result.setdefault("outputs", []).append(path)

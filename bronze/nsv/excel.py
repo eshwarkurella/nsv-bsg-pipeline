@@ -142,6 +142,15 @@ class ExcelWorkbook:
     def merged_refs(self, sheet):
         return [ref.decode() for ref in re.findall(rb'<(?:\w+:)?mergeCell\s+ref="([^"]+)"', self._sheet_xml(sheet))]
 
+    def hidden_rows(self, sheet):
+        """Excel row numbers that are hidden (or have height 0). [] for .xls."""
+        rows = []
+        for tag in re.findall(rb"<(?:\w+:)?row\s[^>]*>", self._sheet_xml(sheet)):
+            attrs = dict(re.findall(r'(\w+)="([^"]*)"', tag.decode("utf-8", "replace")))
+            if attrs.get("r") and (attrs.get("hidden") in ("1", "true") or re.fullmatch(r"0(\.0*)?", attrs.get("ht", ""))):
+                rows.append(int(attrs["r"]))
+        return rows
+
     def has_formulas(self, sheet):
         return re.search(rb"<(?:\w+:)?f[\s>/]", self._sheet_xml(sheet)) is not None
 
