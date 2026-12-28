@@ -95,7 +95,7 @@ Units (in the file / in the schema), the vendor's original header and how it was
 
 ### Survey images (D4)
 Image folders inside `d4/` are optional and found by keyword (`deliverables/d4.py`, `IMAGE_FOLDERS`):
-a folder with "crack" in its name = crack images, "pothole" = pothole images; lanes from sub-folders `L1`..`R4`.
+a folder with "pothole" in its name = pothole images; crack images are not read (cracking is not pushed); lanes from sub-folders `L1`..`R4`.
 One row per image in `d4_images_<group>.parquet + .csv`:
 
 | columns | content |

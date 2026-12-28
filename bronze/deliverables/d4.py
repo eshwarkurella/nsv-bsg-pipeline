@@ -69,11 +69,12 @@ WORKBOOKS = {
 }
 
 
-# Image folders inside the d4 folder, e.g. d4/crack_images_DHMS/L1/*.jpg.
+# Image folders inside the d4 folder, e.g. d4/pothole_images/L1/*.jpg.
+# Crack images are not read (thousands per survey, OCR takes minutes): cracking is not pushed and its images are not
+# uploaded. To read them again, add:  "crack_images": {"keywords": ["crack"], "required": False},
 # A sub-folder whose name contains all keywords belongs to the group (any case / spaces / _ ignored).
 # required False = optional: if it is not delivered, it is highlighted in the summary but nothing fails.
 IMAGE_FOLDERS = {
-    "crack_images":   {"keywords": ["crack"],   "required": False},
     "pothole_images": {"keywords": ["pothole"], "required": False},
 }
 
