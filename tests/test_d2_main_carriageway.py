@@ -130,6 +130,21 @@ def test_only_the_missing_limit_is_replaced(tmp_path):
     P.check_summary_limits(p)
 
 
-def test_a_limit_only_in_the_summary_stops_the_survey(tmp_path):
-    with pytest.raises(ValueError, match="CA rutting: Inputs"):
-        P.check_summary_limits(one(tmp_path, summary(rut="10mm"), rut=None))
+@pytest.mark.parametrize("empty", [0, None])
+def test_a_limit_only_in_the_summary_is_used(tmp_path, capsys, empty):     # N/09014/01003/RJ: 2500 in the Summary only
+    p = one(tmp_path, summary("2500mm/km"), rough=empty)
+    assert p.thr["ca"]["roughness"] == 2500 and p.thr["ca"]["rutting"] == 5
+    P.check_summary_limits(p)
+    assert "2500 of the D2 Summary used" in capsys.readouterr().out
+
+
+def test_summary_limit_of_the_roads_pavement(tmp_path):
+    rows = {**summary(name="Current Cycle - Flexible"), **summary("3000mm/km", "10mm", "Current Cycle - Rigid", 20)}
+    p = one(tmp_path, rows, rough=None, pavement=["Cement Concrete"])
+    assert p.thr["ca"]["roughness"] == 3000
+
+
+def test_two_summary_limits_for_a_mixed_road_are_not_guessed(tmp_path):
+    rows = {**summary("2500mm/km", name="Current Cycle - Flexible"), **summary("3000mm/km", name="Current Cycle - Rigid", first=20)}
+    with pytest.raises(ValueError, match="CA roughness"):
+        P.check_summary_limits(one(tmp_path, rows, rough=None, pavement=["Asphalt", "Cement Concrete"]))

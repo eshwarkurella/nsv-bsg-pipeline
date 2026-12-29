@@ -90,7 +90,7 @@ IRC_STANDARD_THRESHOLDS = {'roughness': 2400.0,      # mm/km (BI)
                            'rutting': 10.0,          # mm
                            'cracking': 30.0}         # % lane area
 IRC_DEFAULT_OPERATOR = '>'
-# CA limits used when D2 gives none (blank or 0, e.g. a D2 with only the IRC sheet): value > limit = breach. The IRC
+# CA limits used when D2 gives none in Inputs (Thresholds) nor in the Summary (blank or 0, e.g. only an IRC sheet): value > limit = breach. The IRC
 # limits are never used in their place. Cracking / ravelling: no standard, they stay as D2 gives them.
 CA_STANDARD_THRESHOLDS = {'roughness': 2400.0,       # mm/km (BI)
                           'rutting': 5.0}            # mm

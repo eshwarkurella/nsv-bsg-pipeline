@@ -581,6 +581,16 @@ def read_summary_limits(prj):
     return {k: [(v, p) for v, p, h in x if not h] or [(v, p) for v, p, _ in x] for k, x in found.items()}, path
 
 
+def _summary_values(prj, limits, std, defect):
+    """The different Summary limits of one defect; a Flexible and a Rigid table: only the one of the road's pavement."""
+    pav = getattr(prj, 'd4_pavement', None)
+    road = set(pav['pavement_type'].dropna()) if pav is not None and len(pav) else set()
+    found = limits.get((std, defect), [])
+    if len(road) == 1:
+        found = [x for x in found if x[1] in road] or found
+    return sorted({v for v, _ in found})
+
+
 def check_summary_limits(prj):
     """The limits of the breach flags must be the 'Permissible Limit' of the D2 Summary sheet. Roughness / rutting that
        differ stop the survey (ValueError); cracking and a limit that is not in the Summary are only printed."""
@@ -588,15 +598,10 @@ def check_summary_limits(prj):
     if not path:
         print("  WARNING: D2 has no Summary sheet - limits not checked")
         return
-    pav = getattr(prj, 'd4_pavement', None)
-    road = set(pav['pavement_type'].dropna()) if pav is not None and len(pav) else set()
     same, wrong = [], []
     for std in ('ca', 'irc'):
         for d in ('roughness', 'rutting', 'cracking'):
-            ours, theirs = prj.thr[std].get(d), limits.get((std, d), [])
-            if len(road) == 1:                                  # a Flexible and a Rigid table: the one of the road
-                theirs = [x for x in theirs if x[1] in road] or theirs
-            values = sorted({v for v, _ in theirs})
+            ours, values = prj.thr[std].get(d), _summary_values(prj, limits, std, d)
             shown = ' / '.join(f'{v:g}' for v in values)
             if not values:
                 print(f"  WARNING: {std.upper()} {d} limit is not in the D2 Summary - not checked")
@@ -638,7 +643,8 @@ def read_header_thresholds(prj):
 # 4. Threshold resolution
 #    1) D2 Inputs (Thresholds) JSON  2) D2 data dictionary JSON  3) D2 limit column
 #    (roughness from D2 given as IRI m/km → converted to BI mm/km)
-#    CA roughness / rutting blank or 0 in D2 → config.CA_STANDARD_THRESHOLDS. No other CA defaults: not in D2 → None
+#    CA roughness / rutting blank or 0 in 1-3 → the D2 Summary's 'Permissible Limit', and none there either →
+#    config.CA_STANDARD_THRESHOLDS. No other CA defaults: not in D2 → None
 #    (threshold_value / breach_flag / road_condition NULL; DQ flags it).
 #    Operator from 1) ('>' = strictly greater), else '>='.
 # ═════════════════════════════════════════════════════════════════════════════
@@ -724,14 +730,21 @@ def resolve_thresholds(prj):
             ops[('irc', d)] = config.IRC_DEFAULT_OPERATOR
         if thr['irc'][d] is not None and ('irc', d) not in ops:
             ops[('irc', d)] = config.IRC_DEFAULT_OPERATOR
-    # 5) CA: roughness / rutting without a D2 CA limit → standard limit (never the IRC one); any other defect stays
-    #    None (the DQ breach check FAILs)
-    for d, v in config.CA_STANDARD_THRESHOLDS.items():
-        if d in thr['ca'] and thr['ca'][d] is None:
-            thr['ca'][d], src[('ca', d)] = float(v), 'standard CA limit, not in D2'
-            ops.setdefault(('ca', d), '>')
-            units[('ca', d)] = {'roughness': 'mm/km', 'rutting': 'mm'}[d]
+    # 5) CA: roughness / rutting without a limit so far → the one of the D2 Summary, else the standard limit (never the
+    #    IRC one); any other defect stays None (the DQ breach check FAILs)
+    missing = [d for d in config.CA_STANDARD_THRESHOLDS if d in thr['ca'] and thr['ca'][d] is None]
+    limits = read_summary_limits(prj)[0] if missing else {}
+    for d in missing:
+        shown = _summary_values(prj, limits, 'ca', d)
+        if len(shown) == 1:
+            v, src[('ca', d)] = shown[0], 'D2 Summary, Permissible Limit'
+            print(f"  WARNING: CA {d} limit is not in D2 Inputs (Thresholds) → {v:g} of the D2 Summary used")
+        else:                                   # none; several: check_summary_limits stops the survey unless one is this
+            v, src[('ca', d)] = config.CA_STANDARD_THRESHOLDS[d], 'standard CA limit, not in D2'
             print(f"  WARNING: CA {d} limit is not in D2 → standard limit {v:g} used")
+        thr['ca'][d] = float(v)
+        ops.setdefault(('ca', d), '>')
+        units[('ca', d)] = {'roughness': 'mm/km', 'rutting': 'mm'}[d]
     for std in ['ca', 'irc']:
         for d in DEFECTS:
             if thr[std][d] is None:
