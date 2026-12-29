@@ -29,6 +29,7 @@ def make_survey(zone, phase, cycle, upc) -> Survey:
     clean = lambda x: str(x or "").strip()
     number = lambda x: re.sub(r"\.0$", "", clean(x))
     upc = re.sub(r"[-_\s]+", "/", clean(upc)).upper()
+    upc = re.sub(r"/RCW$", "-RCW", upc)               # N/08005/02001/WB-RCW is a UPC of its own, not .../WB/RCW
     s = Survey(clean(zone).upper(), number(phase), number(cycle), upc)
     if not all([s.zone, s.phase, s.cycle, s.upc]):
         raise ValueError(f"incomplete survey: zone={zone!r} phase={phase!r} cycle={cycle!r} upc={upc!r}")

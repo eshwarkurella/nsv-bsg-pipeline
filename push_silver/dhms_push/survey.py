@@ -44,7 +44,8 @@ def survey_of(frames: dict, folder: str) -> dict:
 
 
 def upc_underscore(upc) -> str:
-    return re.sub(r"[-/\s]+", "_", str(upc).strip()).upper()
+    """N/02017/03001/RJ -> N_02017_03001_RJ; a -RCW at the end stays, as in the silver ids (N_08005_02001_WB-RCW)."""
+    return re.sub(r"_RCW$", "-RCW", re.sub(r"[-/\s]+", "_", str(upc).strip()).upper())
 
 
 def scope_column(table: str, db_columns: list):
@@ -113,7 +114,7 @@ def scope_sql(table: str, db_columns: list, survey: dict, style: str = "sqlalche
                     return str(int(float(v)))
                 except (TypeError, ValueError):
                     return "[0-9]+"
-            value = rule[1].format(upc=upc_underscore(survey["upc"]), phase=n(survey.get("phase")),
+            value = rule[1].format(upc=upc_underscore(survey["upc"]).replace("-RCW", "[-_]RCW"), phase=n(survey.get("phase")),
                                    cycle=n(survey.get("cycle")))
             own = sorted({str(v) for v in (survey.get("parent_ids") or {}).get(table, ())})  # multi-stretch
             if values is not None:

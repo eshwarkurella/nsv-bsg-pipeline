@@ -31,6 +31,7 @@ import pyarrow.parquet as pq
 
 import settings
 from nsv.log import get_logger
+from nsv.survey import folder_to_upc
 from nsv.writer import csv_bytes
 
 logger = get_logger(__name__)
@@ -140,7 +141,7 @@ def interval_row(storage, survey):
     """The master row of one survey (zone, phase, cycle, upc_folder), None when d2 was never extracted."""
     zone, phase, cycle, upc_folder = survey
     bronze = settings.BRONZE_LAYOUT.format(zone=zone, phase=phase, cycle=cycle, upc=upc_folder,
-                                           upc_code=upc_folder.replace("-", "_"), deliverable="")
+                                           upc_code=folder_to_upc(upc_folder, "_"), deliverable="")
     bronze = bronze.rstrip("/")
     d2_files = _latest_files(storage, bronze, "d2")
     if not d2_files:
@@ -156,7 +157,7 @@ def interval_row(storage, survey):
         if extra:
             found.update(extra)
             sources.append("comparison tables")
-    row = {"Zone": zone, "Phase": phase, "Cycle": cycle, "UPC_code": upc_folder.replace("-", "/"),
+    row = {"Zone": zone, "Phase": phase, "Cycle": cycle, "UPC_code": folder_to_upc(upc_folder, "/"),
            "Project_Name": project_name(storage, d2_files),
            "Interval_Source": " + ".join(sources) or "not found",
            "Updated_At": datetime.now().isoformat(timespec="seconds")}

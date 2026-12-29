@@ -773,7 +773,7 @@ class Project:
         self.phase = (re.findall(r'phase=(\d+)', p, re.I) or ['0'])[-1]
         self.cycle = (re.findall(r'cycle=(\d+)', p, re.I) or ['0'])[-1]
         base = re.sub(r'^upc=', '', os.path.basename(p), flags=re.I).strip().upper()
-        self.upc = re.sub(r'[-/\s]+', '_', base)              # N_02017_03001_RJ
+        self.upc = re.sub(r'_RCW$', '-RCW', re.sub(r'[-/\s]+', '_', base))     # N_02017_03001_RJ, N_08005_02001_WB-RCW
         self.upc_folder = self.upc.replace('_', '-')          # N-02017-03001-RJ (defect_rules.json keys)
         self.upc_slash = self.upc.replace('_', '/')           # N/02017/03001/RJ
         # every row id / parent link of the silver tables starts with this: the UPC + phase + cycle, so the ids of

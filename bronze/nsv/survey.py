@@ -33,7 +33,7 @@ class Survey:
     @property
     def upc(self):
         """The real UPC code: N-08004-03001-HR -> N/08004/03001/HR"""
-        return self.upc_folder.replace("-", "/")
+        return folder_to_upc(self.upc_folder, "/")
 
     @property
     def label(self):
@@ -43,7 +43,7 @@ class Survey:
     @property
     def upc_code(self):
         """UPC as in the bronze / silver folders: N-08004-03001-HR -> N_08004_03001_HR"""
-        return self.upc_folder.replace("-", "_")
+        return folder_to_upc(self.upc_folder, "_")
 
     def fields(self, deliverable):
         return {"zone": self.zone, "phase": self.phase, "cycle": self.cycle,
@@ -59,6 +59,11 @@ class Survey:
         """For manifests / batch summaries."""
         return {"zone": self.zone, "phase": self.phase, "cycle": self.cycle,
                 "upc": self.upc, "upc_folder": self.upc_folder}
+
+
+def folder_to_upc(folder, sep):
+    """N-08004-03001-HR -> N/08004/03001/HR (sep '/') or N_08004_03001_HR ('_'); a -RCW at the end stays as it is."""
+    return re.sub(r"[/_]RCW$", "-RCW", folder.replace("-", sep), flags=re.IGNORECASE)
 
 
 def upc_to_folder(upc):

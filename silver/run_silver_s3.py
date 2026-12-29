@@ -99,7 +99,8 @@ def parse_args(argv):
     ap.add_argument('--no-previous', action='store_true', help='not used any more (accepted for older commands)')
     a = ap.parse_args(argv)
     a.upc_code = re.sub(r'^UPC=', '', re.sub(r'[/\- ]', '_', a.upc).upper())          # N_02007_11001_HR
-    if not all(re.fullmatch(r'\w+', x) for x in (a.zone, a.phase, a.cycle, a.upc_code)):
+    a.upc_code = re.sub(r'_RCW$', '-RCW', a.upc_code)                                # N_08005_02001_WB-RCW
+    if not all(re.fullmatch(r'\w+(-RCW)?', x) for x in (a.zone, a.phase, a.cycle, a.upc_code)):
         ap.error('zone, phase, cycle and upc are needed')
     return a
 
