@@ -68,10 +68,28 @@ def exp_severity_calc(defect, std, v, t):
     return exp_rating(defect, std, v, t)
 
 
+def _pieces(x):
+    """The rows the 10 m tables must have, blk = their start: one per D4 row, also when D4 has an extra row that does not
+    start on a 10 m step (94090 and 94092). The same lane + start twice in D4 stops the survey: which of the two
+    readings is right is not known."""
+    s, e = np.minimum(x['start_chainage'], x['end_chainage']), np.maximum(x['start_chainage'], x['end_chainage'])
+    s, e = s.astype('int64').values, e.astype('int64').values
+    twice = pd.DataFrame({'lane': x['lane'].values, 's': s}).duplicated()
+    if twice.any():
+        raise ValueError(f"D4 Data Sheet has the same chainage more than once: {int(twice.sum())} lane rows, first at "
+                         f"{x['lane'].values[twice.values][0]} {s[twice.values][0]} m")
+    first = np.round(s / 10).astype('int64') * 10
+    n = np.where(e > s, np.maximum((np.round(e / 10).astype('int64') * 10 - first) // 10, 1), 1)
+    out = x.loc[x.index.repeat(n)]
+    k = out.groupby(level=0).cumcount().values
+    return out.assign(blk=np.where(k == 0, np.repeat(s, n), np.repeat(first, n) + 10 * k))
+
+
+
 def _expected_metric(prj, defect, level):
     """Independent recomputation of metric_value (and ravelling sq m) per (lane, block start)."""
     d4 = prj.d4_long
-    x = d4[['lane', 'start_chainage', 'rut', 'iri', 'bi', 'rav_area']].copy()     # every row, blanks included
+    x = d4[['lane', 'start_chainage', 'end_chainage', 'rut', 'iri', 'bi', 'rav_area']].copy()     # every row, blanks included
     if defect == 'rutting':
         x['m'] = x['rut']
     elif defect == 'roughness':
@@ -81,7 +99,7 @@ def _expected_metric(prj, defect, level):
     g = LEVELS[level]
     x['blk'] = x['start_chainage'].astype('int64') // g * g
     if level == 'child_10m':
-        return x.set_index(['lane', 'blk'])[['m', 'rav_area']].rename(columns={'rav_area': 'sqm'}), x
+        return _pieces(x.reset_index(drop=True)).set_index(['lane', 'blk'])[['m', 'rav_area']].rename(columns={'rav_area': 'sqm'}), x
     import config
     # 100 m = mean of the 10 m values; 1 km = mean of the 100 m values (sq m: sums)
     x['b100'] = x['start_chainage'].astype('int64') // 100 * 100
@@ -118,7 +136,8 @@ def check_table(prj, table, df):
     out = []
     exp, raw = _expected_metric(prj, d, level)
     g = LEVELS[level]
-    key = pd.MultiIndex.from_arrays([df['lane'], df['start_chainage'].astype('int64') // g * g])
+    start = df['start_chainage'].astype('int64')
+    key = pd.MultiIndex.from_arrays([df['lane'], start if level == 'child_10m' else start // g * g])
     e = exp.reindex(key)
     for k, name in [('ca', 'As per CA'), ('irc', 'As per IRC')]:
         m = (df['threshold_name'] == name).values
@@ -151,9 +170,11 @@ def check_table(prj, table, df):
                         'NULL when metric is blank or there is no D2 threshold'))
         # severity
         if level == 'child_10m' and d in VC:
-            lab = prj.d4_long.set_index(['lane', 'start_chainage'])[f'{VC[d]}_{k}']
+            d4 = prj.d4_long                                     # label of the 10 m the row starts in, as the tables
+            lab = pd.Series(d4[f'{VC[d]}_{k}'].values, index=pd.MultiIndex.from_arrays(
+                [d4['lane'], d4['start_chainage'].astype('int64') // 10 * 10])).dropna()
             lab = lab[~lab.index.duplicated()]
-            ev = lab.reindex(pd.MultiIndex.from_arrays([s['lane'], s['start_chainage']])).values
+            ev = lab.reindex(pd.MultiIndex.from_arrays([s['lane'], s['start_chainage'].astype('int64') // 10 * 10])).values
             ev = np.where(pd.isna(ev), [exp_severity_calc(d, k, v, t) for v in mv], ev)
             note = 'D4 Visual Condition (calculated where D4 is blank)'
         else:
