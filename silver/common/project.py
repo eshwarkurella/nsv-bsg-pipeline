@@ -21,6 +21,7 @@ import numpy as np
 import pandas as pd
 
 import config
+from common import files as storage
 from common.utils import pick, num, parse_chainage, clean_text, norm_name, standardize_nh
 
 
@@ -205,12 +206,12 @@ def load_master_project(prj):
        Missing file / UPC → every value None (the columns stay NULL), with a warning."""
     out = {c: None for c in getattr(config, 'MASTER_PROJECT_COLUMNS', {})}
     path = getattr(config, 'MASTER_PROJECT_PATH', '')
-    if not path or not os.path.exists(path):
+    if not path or not storage.exists(path):
         print(f"  WARNING: project master not found ({path or 'not configured'}) — "
               f"{', '.join(out)} stay NULL")
         return out
     try:
-        df = pd.read_csv(path, dtype=str, keep_default_na=False)
+        df = pd.read_csv(storage.source(path), dtype=str, keep_default_na=False)
     except Exception as e:
         print(f"  WARNING: project master not loaded ({e}) — {', '.join(out)} stay NULL")
         return out
@@ -249,11 +250,11 @@ def load_schedule_dates(prj):
        with a row wins, as gold picks the survey_id); deleted rows are left out. Never a guess: no such row, or rows
        with different end dates → no date, and the note says why."""
     path = config.WFM_SCHEDULE_PATH
-    if not os.path.exists(path):
+    if not storage.exists(path):
         return None, None, f"schedule file not found ({path})"
     try:
-        df = (pd.read_parquet(path) if path.lower().endswith('.parquet')
-              else pd.read_csv(path, dtype=str, keep_default_na=False))
+        df = (pd.read_parquet(storage.source(path)) if path.lower().endswith('.parquet')
+              else pd.read_csv(storage.source(path), dtype=str, keep_default_na=False))
     except Exception as e:
         return None, None, f"schedule file not readable ({type(e).__name__}: {e})"
     missing = [c for c in ('upc', 'survey_phase', 'survey_cycle', 'current_status', 'scheduled_date') if c not in df]
@@ -338,7 +339,7 @@ def load_tracker_context(prj):
     if not prj.tracker_path:
         return ctx                     # new format: no tracker — dates / standards from the data (Project.tracker_ctx)
     try:
-        df = pd.read_excel(prj.tracker_path, sheet_name=f"Zone {prj.zone}", header=1)
+        df = pd.read_excel(storage.source(prj.tracker_path), sheet_name=f"Zone {prj.zone}", header=1)
     except Exception as e:
         print(f"  WARNING: tracker not loaded ({e}) — standard CA and survey dates from the data")
         return ctx
@@ -439,9 +440,9 @@ def find_meta(prj, *must):
     if not d:
         return None
     meta = os.path.join(d, 'meta')
-    if not os.path.isdir(meta):
+    if not storage.isdir(meta):
         return None
-    hits = sorted(f for f in os.listdir(meta) if f.endswith('.json') and all(m in f.lower() for m in must))
+    hits = sorted(f for f in storage.listdir(meta) if f.endswith('.json') and all(m in f.lower() for m in must))
     if len(hits) > 1:
         print(f"  WARNING: {len(hits)} D2 files for {' '.join(must)}: {hits} - using {hits[-1]}")
     return os.path.join(meta, hits[-1]) if hits else None
@@ -490,7 +491,7 @@ def _read_inputs_thresholds(prj):
     path = find_meta(prj, 'threshold', 'cells')
     if not path:
         return {}, None
-    with open(path, encoding='utf-8') as f:
+    with storage.open_text(path) as f:
         data = json.load(f)
     grid = {}
     for c in data.get('cells', []):
@@ -545,7 +546,7 @@ def read_header_thresholds(prj):
     path = find_meta(prj, 'data_dictionary')
     if not path:
         return {}, None
-    with open(path, encoding='utf-8') as f:
+    with storage.open_text(path) as f:
         data = json.load(f)
     out = {}
     for sheet_key, sheet in data.items():
@@ -703,18 +704,18 @@ class Project:
     # ── file discovery ──────────────────────────────────────────────────────
     @staticmethod
     def _latest_run(dpath):
-        if not os.path.isdir(dpath):
+        if not storage.isdir(dpath):
             return None
-        runs = sorted(d for d in os.listdir(dpath) if d.startswith('run=') and os.path.isdir(os.path.join(dpath, d)))
+        runs = sorted(d for d in storage.listdir(dpath) if d.startswith('run=') and storage.isdir(os.path.join(dpath, d)))
         return os.path.join(dpath, runs[-1]) if runs else dpath
 
     def find_files(self, dkey, *must, exclude=()):
         """Files in d2 / d4 whose name contains all `must` words; parquet preferred over csv/xlsx."""
         d = self.d_dirs.get(dkey)
-        if not d or not os.path.isdir(d):
+        if not d or not storage.isdir(d):
             return []
         best = {}
-        for f in sorted(os.listdir(d)):
+        for f in sorted(storage.listdir(d)):
             stem, ext = os.path.splitext(f)
             fl = f.lower()
             if ext.lower() not in _EXT_RANK:
@@ -728,9 +729,9 @@ class Project:
     @staticmethod
     def read_any(path):
         ext = os.path.splitext(path)[1].lower()
-        df = (pd.read_parquet(path) if ext == '.parquet'
-              else pd.read_csv(path, low_memory=False) if ext == '.csv'
-              else pd.read_excel(path))
+        df = (pd.read_parquet(storage.source(path)) if ext == '.parquet'
+              else pd.read_csv(storage.source(path), low_memory=False) if ext == '.csv'
+              else pd.read_excel(storage.source(path)))
         return df.drop(columns=[c for c in df.columns if str(c).lower() == 'source_row'])
 
     def read_first(self, dkey, *must, exclude=()):
@@ -746,10 +747,10 @@ class Project:
         try:
             if ext == '.parquet':
                 import pyarrow.parquet as pq
-                return [str(c) for c in pq.read_schema(path).names]
+                return [str(c) for c in pq.read_schema(storage.source(path)).names]
             if ext == '.csv':
-                return [str(c) for c in pd.read_csv(path, nrows=0).columns]
-            return [str(c) for c in pd.read_excel(path, nrows=0).columns]
+                return [str(c) for c in pd.read_csv(storage.source(path), nrows=0).columns]
+            return [str(c) for c in pd.read_excel(storage.source(path), nrows=0).columns]
         except Exception:
             return []
 
@@ -950,7 +951,7 @@ class Project:
         path = find_meta(self, 'threshold', 'cells')
         if not path:
             return None, None
-        with open(path, encoding='utf-8') as f:
+        with storage.open_text(path) as f:
             cells = json.load(f).get('cells', [])
         grid = {}
         for c in cells:

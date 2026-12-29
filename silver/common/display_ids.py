@@ -12,14 +12,13 @@ Runs once per UPC AFTER all tables are built; only display_defect_id changes (de
   ddmmyy  = survey end date (prj.display_id_date_str; WFM schedule only, never tracker or D4).
   counter = one running number per date: it continues after the highest top-level counter of OTHER surveys with
             the same date - in the local output folder (<output root>/**/dlm_kpi/<table>.parquet) AND in S3 silver
-            (SILVER_S3_ROOT/**/<folder>/<table>.parquet, exported by run_silver_s3.sh). Each EC2 run has only its own
+            (SILVER_S3_ROOT/**/<folder>/<table>.parquet, set by run_silver_s3.py). Each EC2 run has only its own
             survey in the local folder, so without the S3 look two surveys of the same date got the same numbers
             (e.g. D/060426/N/00001 in N/08009/04002/GJ and N/08009/05001/GJ). Ids already written are not changed.
             S3 not readable -> the run stops (DISPLAY_ID_S3_CHECK=0 switches the S3 look off).
   Order   = top-level: threshold_name, lane, start_chainage, end_chainage, record_id, id (blanks last);
             children: numbered inside (parent_id, threshold_name) by start_chainage, end_chainage, record_id, id.
 """
-import glob
 import io
 import os
 import re
@@ -29,6 +28,7 @@ import numpy as np
 import pandas as pd
 
 import config
+from common import files as storage
 
 SRC_LETTER = 'N'
 _ORDER = ['threshold_name', 'lane', 'start_chainage', 'end_chainage', 'record_id', 'id']
@@ -99,11 +99,11 @@ def _max_counter_other_upcs(prj, date_str, tables=None, folder='dlm_kpi'):
     own = os.path.normpath(prj.out_dir)
     best = _max_counter_s3(prj, top, tables, folder)
     for t in tables:
-        for f in glob.glob(os.path.join(prj.output_root, '**', folder, f'{t}.parquet'), recursive=True):
+        for f in storage.find(prj.output_root, folder, f'{t}.parquet'):
             if os.path.normpath(f).startswith(own + os.sep):
                 continue
             try:
-                d = pd.read_parquet(f, columns=['upc_code', 'display_defect_id'])
+                d = pd.read_parquet(storage.source(f), columns=['upc_code', 'display_defect_id'])
             except Exception:
                 continue
             d = d[(d['upc_code'].astype(str) != str(prj.upc)) & d['display_defect_id'].notna()]
@@ -146,7 +146,7 @@ def assign_display_ids(prj, tables):
         df = tables.get(t)
         if df is None:
             f = os.path.join(prj.out_dir, 'dlm_kpi', f'{t}.parquet')
-            df = pd.read_parquet(f) if os.path.exists(f) else None
+            df = pd.read_parquet(storage.source(f)) if storage.exists(f) else None
         if df is not None and len(df) and 'breach_flag' in df.columns:
             work[t] = df.copy()
     if not work:

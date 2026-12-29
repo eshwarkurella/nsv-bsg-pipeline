@@ -37,14 +37,11 @@ class FakeS3:
         data = self._data(Bucket, Key, "HeadObject")
         return {"ContentLength": len(data), "LastModified": datetime(2026, 11, 17, 6, 30, tzinfo=timezone.utc)}
 
-    def download_file(self, bucket, key, path):
-        data = self._data(bucket, key, "GetObject")
-        with open(path, "wb") as f:
-            f.write(data)
+    def download_fileobj(self, bucket, key, file):
+        file.write(self._data(bucket, key, "GetObject"))
 
-    def upload_file(self, path, bucket, key):
-        with open(path, "rb") as f:
-            self.objects[f"{bucket}/{key}"] = f.read()
+    def upload_fileobj(self, file, bucket, key):
+        self.objects[f"{bucket}/{key}"] = file.read()
 
     deny_list = False  # True: list_objects_v2 is refused (role without s3:ListBucket)
 

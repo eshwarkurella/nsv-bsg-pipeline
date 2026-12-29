@@ -7,7 +7,7 @@ out: s3://dhms-new-stgae/DHMS/NSV/Silver/Zone=A/Phase=2/Cycle=1/UPC=N_02007_1100
      s3://dhms-new-stgae/DHMS/NSV/Silver/_batches/batch=<time>.csv
 ```
 
-`run_silver_s3.sh` downloads the UPC, runs `main.py` unchanged, and uploads the result.
+`run_silver_s3.sh` reads the UPC into memory, runs `main.py` on it, and writes the result to S3. Nothing is saved on the EC2.
 S3 has no real folders: `Zone=A/Phase=2/Cycle=1/UPC=<N_..>/` appears as soon as the files are uploaded.
 
 ## 1. EC2 IAM role (once)
@@ -66,11 +66,9 @@ Long runs: `nohup ./run_silver_s3.sh > silver_run.out 2>&1 &` then `tail -f silv
 | Option | Meaning |
 |---|---|
 | `--tracker s3://…xlsx` | NSV Activity Tracker. Without it: standard CA, 100 m interval, survey date from the data (same warning as on Windows) |
-| `--no-previous` | Don't download other UPCs' silver tables. They are only used so `display_defect_id` continues the counter after UPCs already in nsv-silver |
 | *(default)* | parquet + CSV, no Excel |
 | `--excel` | Write .xlsx too (slow) |
 | `--no-csv` | parquet only |
-| `WORK_DIR=/data ./run_silver_s3.sh` | Local scratch folder (default `~/nsv_work`) |
 
-Exit code 0 = all tables and checks passed; 1 = something FAILED (output is still uploaded — read `run.log`
-and the batch csv); 3 = UPC not found in S3.
+Exit code 0 = all tables and checks passed; 1 = the DQ vs D2 FAILED (output is still uploaded — read `run.log`);
+3 = tables failed or UPC not found in S3 (nothing uploaded, the earlier silver stays).

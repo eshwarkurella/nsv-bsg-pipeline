@@ -25,14 +25,12 @@ rows, so the DB ids are carried into the next run. Older dated copies are histor
 """
 import logging
 import re
-import tempfile
-from pathlib import Path
 
 import pandas as pd
 
 from ris_kpi import config
 from ris_kpi.common import s3, storage
-from ris_kpi.common.io import exists
+from ris_kpi.common.io import csv_bytes, exists
 from ris_kpi.common.db_tables import find_db_table, read_db_table
 from ris_kpi.config import RisTrends, RisView
 
@@ -182,10 +180,7 @@ def sync_table(name, dry_run=False, db_dir=None):
 def write_text(df, location):
     """df as CSV at location (S3 URI or local path), replacing the file."""
     if s3.is_s3_uri(location):
-        with tempfile.TemporaryDirectory(prefix="ris_kpi_") as tmp:
-            path = Path(tmp) / Path(str(location)).name
-            df.to_csv(path, index=False)
-            s3.upload(path, location)
+        s3.write(csv_bytes(df), location)
     else:
         df.to_csv(location, index=False)
 

@@ -27,6 +27,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import numpy as np
 import pandas as pd
 
+from common import files as storage
+
 LEVELS = {'child_10m': 10, 'child_100m': 100, 'parent': 1000}
 DEFECTS = ['rutting', 'roughness']          # ravelling: no tables any more
 VC = {'rutting': 'vc_rut', 'roughness': 'vc_rough', 'cracking': 'vc_crack', 'ravelling': 'vc_rav'}
@@ -285,7 +287,7 @@ def side_parent_check(prj, tables, loaded):
         p = (tables or {}).get(key)
         if p is None:
             f = os.path.join(prj.out_dir, config.HIERARCHY_FOLDER, f'master_{d}_parent.parquet')
-            p = pd.read_parquet(f) if os.path.exists(f) else None
+            p = pd.read_parquet(storage.source(f)) if storage.exists(f) else None
         c = loaded.get(f'master_{d}_child_10m')
         if p is None or c is None or p.empty or c.empty:
             continue
@@ -315,7 +317,7 @@ def side_parent_check(prj, tables, loaded):
         a = (tables or {}).get(f'child_{d}_as_per_ca')
         if a is None:
             f = os.path.join(prj.out_dir, config.HIERARCHY_FOLDER, f'master_{d}_as_per_ca.parquet')
-            a = pd.read_parquet(f) if os.path.exists(f) else None
+            a = pd.read_parquet(storage.source(f)) if storage.exists(f) else None
         if a is None or a.empty:
             continue
         a_side = np.where(a['lane'].astype(str).str.upper().str.startswith('L'), 'LHS',
@@ -342,7 +344,7 @@ def run_rule_checks(prj, tables=None):
             df = (tables or {}).get(t)
             if df is None:
                 f = os.path.join(prj.out_dir, 'dlm_kpi', f'{t}.parquet')
-                df = pd.read_parquet(f) if os.path.exists(f) else None
+                df = pd.read_parquet(storage.source(f)) if storage.exists(f) else None
             if df is None or df.empty:
                 continue
             loaded[t] = df
@@ -352,14 +354,14 @@ def run_rule_checks(prj, tables=None):
     crk = (tables or {}).get('master_cracking')
     if crk is None:
         f = os.path.join(prj.out_dir, 'dlm_kpi', 'master_cracking.parquet')
-        crk = pd.read_parquet(f) if os.path.exists(f) else None
+        crk = pd.read_parquet(storage.source(f)) if storage.exists(f) else None
     if crk is not None and len(crk):
         rows += _rating_checks(prj, 'master_cracking', crk, 'cracking', 'child_10m')
     rows += boundary_tests(prj)
     res = pd.DataFrame(rows)
     res.insert(0, 'upc', prj.upc)
-    os.makedirs(os.path.join(prj.out_dir, 'dq'), exist_ok=True)
-    res.to_csv(os.path.join(prj.out_dir, 'dq', 'rule_checks.csv'), index=False)
+    storage.makedirs(os.path.join(prj.out_dir, 'dq'))
+    storage.save_csv(res, os.path.join(prj.out_dir, 'dq', 'rule_checks.csv'))
     n_fail = int((res['status'] == 'FAIL').sum())
     print(f"\nRule checks on generated tables: {len(res) - n_fail}/{len(res)} PASS")
     if n_fail:

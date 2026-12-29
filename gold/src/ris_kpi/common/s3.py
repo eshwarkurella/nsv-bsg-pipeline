@@ -1,12 +1,10 @@
 """S3 access (boto3). Credentials come from boto3's usual chain: the EC2 instance role, or `aws configure` locally.
 
-Files are read through a temporary local copy that is deleted right after reading, and written through a temporary
-file that is deleted after the upload, so nothing stays on disk (large files are transferred in parallel parts).
+Files are read into memory and written from memory, nothing is saved on disk (large files are transferred in parallel
+parts).
 """
-import tempfile
-from contextlib import contextmanager
+import io
 from functools import lru_cache
-from pathlib import Path
 
 # Error codes S3 gives for a missing key: 404, or 403 when the role may read objects but not list the bucket
 MISSING_CODES = {"404", "NoSuchKey", "403", "AccessDenied"}
@@ -51,24 +49,24 @@ def exists(uri):
     return head(uri) is not None
 
 
-@contextmanager
-def downloaded(uri):
-    """Yield a temporary local copy of the object; it is deleted when the block ends."""
+def read(uri):
+    """The object as an in-memory file."""
     bucket, key = split_s3_uri(uri)
-    with tempfile.TemporaryDirectory(prefix="ris_kpi_") as tmp:
-        path = Path(tmp) / Path(key).name
-        try:
-            get_client().download_file(bucket, key, str(path))
-        except Exception as e:
-            if _error_code(e) in MISSING_CODES:
-                raise FileNotFoundError(f"{uri} not found (or no read access)") from e
-            raise
-        yield path
+    buffer = io.BytesIO()
+    try:
+        get_client().download_fileobj(bucket, key, buffer)
+    except Exception as e:
+        if _error_code(e) in MISSING_CODES:
+            raise FileNotFoundError(f"{uri} not found (or no read access)") from e
+        raise
+    buffer.seek(0)
+    return buffer
 
 
-def upload(path, uri):
+def write(data, uri):
+    """data (bytes) as the object uri."""
     bucket, key = split_s3_uri(uri)
-    get_client().upload_file(str(path), bucket, key)
+    get_client().upload_fileobj(io.BytesIO(data), bucket, key)
 
 
 def list_uris(prefix_uri):

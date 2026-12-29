@@ -14,7 +14,7 @@ report_storage.py - a WFM survey upload, seen as d1..d4 with clean file names (r
     - a .zip is read as the folder it stands for (folder name = zip name without the timestamp):
           D4/1794207928512-Crack_Images_DHMS.zip  [Crack Images_DHMS/L1/a.jpg]  ->  d4/Crack_Images_DHMS/L1/a.jpg
       (a single top folder inside the zip with the same name is not repeated; __MACOSX / ._ entries are skipped;
-       on S3 the zip is downloaded once to a temporary folder). The zips are listed in .zips.
+       a zip on S3 is read piece by piece, nothing is saved on this machine). The zips are listed in .zips.
     - damaged zip entries (seen in WFM uploads) are recovered from their local headers, checked by CRC.
 
 Only the current files (keep=): ReportStorage.open(location, keep=[file_storage_path, ...]) reads only the uploaded
@@ -25,14 +25,14 @@ Everything else in the folder is left out (.excluded); a listed key not in the f
 Ported from the WLM-module bronze (nsv/storage.py), where it read every WFM upload.
 Methods: list_files(folder), read_bytes(path), size(path), full_path(path), uploaded_name(path), describe()
 """
-import atexit
-import mmap
+import io
+import os
 import re
 import shutil
 import struct
 import subprocess
 import sys
-import tempfile
+import threading
 import zipfile
 import zlib
 from datetime import datetime, timezone
@@ -40,6 +40,78 @@ from pathlib import Path, PurePosixPath
 
 DELIVERABLE_FOLDER = re.compile(r"^(?:deliverable\s*[-_.]?\s*|d)(\d)(?![0-9])", re.IGNORECASE)   # D1, Deliverable 1 - ..
 UPLOAD_PREFIX = re.compile(r"^(\d{10,13})[-_ ](?=.)")       # '1793260589326-LRMS_DataTemplate.xlsx' (epoch s / ms)
+
+
+BLOCK = 1 << 20                                             # an S3 file is read in pieces of at least 1 MB
+_INDEX_LOCK = threading.Lock()
+
+
+class S3File(io.RawIOBase):
+    """An S3 object as a file that is read in pieces (ranged reads), so a zip needs no copy on this machine."""
+
+    def __init__(self, s3, bucket, key, size):
+        self.s3, self.bucket, self.key, self.size, self.pos = s3, bucket, key, size, 0
+
+    def readable(self):
+        return True
+
+    def seekable(self):
+        return True
+
+    def tell(self):
+        return self.pos
+
+    def seek(self, offset, whence=io.SEEK_SET):
+        self.pos = {io.SEEK_SET: 0, io.SEEK_CUR: self.pos, io.SEEK_END: self.size}[whence] + offset
+        return self.pos
+
+    def readinto(self, buffer):
+        n = min(len(buffer), self.size - self.pos)
+        if n <= 0:
+            return 0
+        data = self.s3.get_object(Bucket=self.bucket, Key=self.key,
+                                  Range=f"bytes={self.pos}-{self.pos + n - 1}")["Body"].read()
+        buffer[:len(data)] = data
+        self.pos += len(data)
+        return len(data)
+
+
+def open_s3_file(s3, bucket, key, size):
+    return io.BufferedReader(S3File(s3, bucket, key, size), BLOCK)
+
+
+def local_headers(f, chunk=8 * BLOCK):
+    """{entry name: [(data offset, method, compressed size, flags)]} from the local headers of a zip, read once from
+    start to end, chunk by chunk."""
+    index, data, base, end = {}, b"", 0, False                    # data = the bytes from position base on
+    while not end:
+        new = f.read(chunk)
+        data, end = data + new, not new
+        pos = data.find(b"PK\x03\x04")
+        while pos != -1 and pos + 30 <= len(data):
+            (_, _, flags, method, _, _, _, csize, _, nlen, xlen) = struct.unpack("<4sHHHHHIIIHH", data[pos:pos + 30])
+            if pos + 30 + nlen > len(data) and not end:
+                break                                             # the name continues in the next chunk
+            name = data[pos + 30:pos + 30 + nlen]
+            for enc in ("utf-8", "cp437"):
+                try:
+                    text = name.decode(enc)
+                    break
+                except UnicodeDecodeError:
+                    continue
+            index.setdefault(text, []).append((base + pos + 30 + nlen + xlen, method, csize, flags))
+            pos = data.find(b"PK\x03\x04", pos + 4)
+        keep = pos if pos != -1 else max(len(data) - 3, 0)        # a header can start in the last 3 bytes
+        data, base = data[keep:], base + keep
+    return index
+
+
+def one_entry_zip(blob, method, crc, size):
+    """A zip with one entry 'x' of compressed bytes that are already there."""
+    fields = struct.pack("<HHHHHIIIHH", 45, 0, method, 0, 0, crc, len(blob), size, 1, 0)
+    local = b"PK\x03\x04" + fields + b"x" + blob
+    central = b"PK\x01\x02" + struct.pack("<H", 45) + fields + struct.pack("<HHHII", 0, 0, 0, 0, 0) + b"x"
+    return local + central + b"PK\x05\x06" + struct.pack("<HHHHIIH", 0, 0, 1, 1, len(central), len(local), 0)
 
 
 def _norm(text):
@@ -167,13 +239,13 @@ class ReportStorage:
 
     # ---- zip archives: read as folders ----
     def _expand_zips(self):
-        self.zips, self._open_zips = [], {}
+        self.zips, self._zips = [], threading.local()
         for clean in [p for p in self._files if p.lower().endswith(".zip")]:
             raw, stamp = self._files.pop(clean), self._stamps.pop(clean)
             self._sizes.pop(clean)
             base = clean[:-4]                                     # d4/Crack_Images_DHMS
             try:
-                zf = zipfile.ZipFile(self._zip_file(raw))
+                zf = self._zip(raw)
             except Exception as e:
                 self.zips.append({"zip": clean, "uploaded": raw, "error": f"{type(e).__name__}: {e}"})
                 self._files[clean], self._stamps[clean], self._sizes[clean] = raw, stamp, 0   # listed, not readable
@@ -191,26 +263,29 @@ class ReportStorage:
                 path = f"{base}/{(rel.parent / split_upload_name(rel.name)[0]).as_posix()}".replace("/./", "/")
                 self._files[path] = (raw, info)
                 self._stamps[path], self._sizes[path] = stamp, info.file_size
-            self._open_zips[raw] = zf
             self.zips.append({"zip": clean, "uploaded": raw, "files": len(keep), "folder": base,
                               "top_folder_dropped": strip})
 
-    def _zip_file(self, raw):
-        return self._raw_local(raw)
+    def _zip(self, raw):
+        """The zip, opened once per thread: threads that share one reader would wait for each other's reads."""
+        opened = self._zips.__dict__
+        if raw not in opened:
+            opened[raw] = zipfile.ZipFile(self._zip_file(raw))
+        return opened[raw]
 
     def _read(self, path):
         entry = self._files[path]
         if isinstance(entry, tuple):                              # inside a zip
             raw, info = entry
             try:
-                return self._open_zips[raw].read(info)
+                return self._zip(raw).read(info)
             except zipfile.BadZipFile as e:
                 # Some zip tools write archives whose entries overlap; newer Pythons refuse them as a possible
                 # 'zip bomb'. The size is checked when the zip is opened, so read the entry without that check.
                 if "Overlapped" in str(e) and hasattr(info, "_end_offset"):
                     info._end_offset = None
                     try:
-                        return self._open_zips[raw].read(info)
+                        return self._zip(raw).read(info)
                     except Exception as e2:
                         return self._recover(raw, info, e2)
                 return self._recover(raw, info, e)
@@ -225,7 +300,7 @@ class ReportStorage:
         entries', then 'invalid stored block lengths' / 'Bad CRC-32'. Each entry also has its own local header
         right in front of its data, so:
           1. scan the zip for the local headers of this entry's name, decompress, accept only if the CRC matches
-          2. the system's 7z / unzip (more tolerant), extracted once to a temp folder
+          2. a compression method Python does not have (Deflate64): the system's 7z / unzip, in memory (Linux)
         Nothing matches the CRC -> the original error (the entry is listed as unreadable).
         """
         data = self._from_local_headers(raw, info)
@@ -242,62 +317,56 @@ class ReportStorage:
     def _local_index(self, raw):
         """{entry name: [(data offset, method, compressed size from the local header, flags)]} of a zip file."""
         cache = self.__dict__.setdefault("_local_cache", {})
-        if raw in cache:
+        with _INDEX_LOCK:                                         # one thread reads the zip through, the others wait
+            if raw not in cache:
+                with self._zip_file(raw) as f:
+                    cache[raw] = local_headers(f)
             return cache[raw]
-        index = {}
-        with open(self._zip_file(raw), "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as m:
-            pos = m.find(b"PK\x03\x04")
-            while pos != -1 and pos + 30 <= len(m):
-                (_, _, flags, method, _, _, _, csize, _, nlen, xlen) = struct.unpack("<4sHHHHHIIIHH", m[pos:pos + 30])
-                name = bytes(m[pos + 30:pos + 30 + nlen])
-                for enc in ("utf-8", "cp437"):
-                    try:
-                        text = name.decode(enc)
-                        break
-                    except UnicodeDecodeError:
-                        continue
-                index.setdefault(text, []).append((pos + 30 + nlen + xlen, method, csize, flags))
-                pos = m.find(b"PK\x03\x04", pos + 4)
-        cache[raw] = index
-        return index
+
+    def _blobs(self, raw, info):
+        """(compressed bytes, method) at every local header of the entry's name, for each size it can have."""
+        candidates = self._local_index(raw).get(info.filename, [])
+        with self._zip_file(raw) as f:
+            for offset, method, csize, _ in candidates:
+                for size in {info.compress_size, csize} - {0, 0xFFFFFFFF}:
+                    f.seek(offset)
+                    yield f.read(size), method
 
     def _from_local_headers(self, raw, info):
         try:
-            candidates = self._local_index(raw).get(info.filename, [])
-            with open(self._zip_file(raw), "rb") as f:
-                for offset, method, csize, flags in candidates:
-                    for size in {info.compress_size, csize} - {0, 0xFFFFFFFF}:
-                        f.seek(offset)
-                        blob = f.read(size)
-                        try:
-                            data = zlib.decompressobj(-15).decompress(blob) if method == 8 else blob if method == 0 else None
-                        except zlib.error:
-                            continue
-                        if data is not None and len(data) == info.file_size and zlib.crc32(data) == info.CRC:
-                            return data
+            for blob, method in self._blobs(raw, info):
+                try:
+                    data = zlib.decompressobj(-15).decompress(blob) if method == 8 else blob if method == 0 else None
+                except zlib.error:
+                    continue
+                if data is not None and len(data) == info.file_size and zlib.crc32(data) == info.CRC:
+                    return data
         except Exception:
             return None
         return None
 
     def _from_system_unzip(self, raw, info):
-        folders = self.__dict__.setdefault("_unzipped", {})
-        if raw not in folders:
-            folders[raw] = None
-            tool = shutil.which("7z") or shutil.which("7za") or shutil.which("unzip")
-            if tool:
-                target = tempfile.mkdtemp(prefix="wfm_unzip_")
-                atexit.register(shutil.rmtree, target, True)
-                cmd = ([tool, "x", "-y", f"-o{target}", str(self._zip_file(raw))] if "7z" in Path(tool).name
-                       else [tool, "-o", "-qq", str(self._zip_file(raw)), "-d", target])
-                subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=1800)
-                folders[raw] = target
-        if not folders[raw]:
+        """For compression methods Python cannot read (Deflate64: large zips made by Windows Explorer)."""
+        tool = shutil.which("7z") or shutil.which("7za") or shutil.which("unzip")
+        if not tool or not hasattr(os, "memfd_create"):           # Linux only: a file that exists only in memory
             return None
-        path = Path(folders[raw]) / info.filename
-        if path.is_file():
-            data = path.read_bytes()
-            if zlib.crc32(data) == info.CRC:
-                return data
+        try:
+            for blob, method in self._blobs(raw, info):
+                if method in (0, 8):                              # tried by _from_local_headers
+                    continue
+                fd = os.memfd_create("wfm_entry.zip")
+                try:
+                    with open(fd, "wb", closefd=False) as f:
+                        f.write(one_entry_zip(blob, method, info.CRC, info.file_size))
+                    file = f"/proc/{os.getpid()}/fd/{fd}"
+                    cmd = [tool, "x", "-so", "-tzip", file] if "7z" in Path(tool).name else [tool, "-p", file]
+                    data = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=1800).stdout
+                finally:
+                    os.close(fd)
+                if len(data) == info.file_size and zlib.crc32(data) == info.CRC:
+                    return data
+        except Exception:
+            return None
         return None
 
     # ---- common API ----
@@ -334,8 +403,8 @@ class LocalReportStorage(ReportStorage):
     def describe(self):
         return f"local:{str(self.root).removeprefix(chr(92) * 2 + '?' + chr(92))}"
 
-    def _raw_local(self, raw):
-        return self.root / raw
+    def _zip_file(self, raw):
+        return open(self.root / raw, "rb")
 
     def _read_raw(self, raw):
         return (self.root / raw).read_bytes()
@@ -363,20 +432,14 @@ class S3ReportStorage(ReportStorage):
                     listing.append((obj["Key"][len(self.prefix):], obj["Size"]))
         if not listing:
             raise FileNotFoundError(f"nothing under s3://{self.bucket}/{self.prefix} (check the report id / access)")
+        self._raw_sizes = dict(listing)
         self._build(listing, keep, survey_id)
 
     def describe(self):
         return f"s3://{self.bucket}/{self.prefix}"
 
-    def _raw_local(self, raw):
-        """A zip is read many times: downloaded once to a temporary folder (removed when the run ends)."""
-        if not hasattr(self, "_tmp"):
-            self._tmp = tempfile.mkdtemp(prefix="wfm_zip_")
-            atexit.register(shutil.rmtree, self._tmp, True)
-        target = Path(self._tmp) / raw.replace("/", "__")
-        if not target.exists():
-            self.s3.download_file(self.bucket, self.prefix + raw, str(target))
-        return target
+    def _zip_file(self, raw):
+        return open_s3_file(self.s3, self.bucket, self.prefix + raw, self._raw_sizes[raw])
 
     def _read_raw(self, raw):
         return self.s3.get_object(Bucket=self.bucket, Key=self.prefix + raw)["Body"].read()

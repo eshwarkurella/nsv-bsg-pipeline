@@ -38,6 +38,7 @@ import numpy as np
 import pandas as pd
 
 import config
+from common import files as storage
 from common.output import built_table
 from common.utils import num, join_image_names
 
@@ -474,11 +475,8 @@ def check_vs_d2(prj, defect, df, iv, table):
         out = pd.concat(mism, ignore_index=True)[
             ['lane', 'b', 'd2', 'silver', 'diff']
         ].rename(columns={'b': 'block_start'})
-        os.makedirs(os.path.join(prj.out_dir, 'dq'), exist_ok=True)
-        out.to_csv(
-            os.path.join(prj.out_dir, 'dq', f'{table}_vs_d2.csv'),
-            index=False
-        )
+        storage.makedirs(os.path.join(prj.out_dir, 'dq'))
+        storage.save_csv(out, os.path.join(prj.out_dir, 'dq', f'{table}_vs_d2.csv'))
 
 
 def _rows_at_interval(prj, defect, iv):

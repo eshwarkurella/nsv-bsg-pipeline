@@ -23,6 +23,7 @@ from datetime import datetime
 import pandas as pd
 
 import config
+from common import files as storage
 from common.output import parse_args, make_project
 from tables import (master_rutting_child_10m, master_rutting_child_100m, master_rutting_parent,
                     master_roughness_child_10m, master_roughness_child_100m, master_roughness_parent,
@@ -94,9 +95,9 @@ def run_project(args, steps, project_dir=None):
     if project_dir:
         args.project = project_dir
     prj = make_project(args)
-    os.makedirs(prj.out_dir, exist_ok=True)
+    storage.makedirs(prj.out_dir)
     report, t0 = [], time.time()
-    with open(os.path.join(prj.out_dir, 'run.log'), 'w', encoding='utf-8') as log, \
+    with storage.open_text(os.path.join(prj.out_dir, 'run.log'), 'w') as log, \
             contextlib.redirect_stdout(_Tee(sys.__stdout__, log)):
         print(f"Run {datetime.now():%Y-%m-%d %H:%M:%S}")
         prj.describe()
@@ -155,14 +156,14 @@ def run_project(args, steps, project_dir=None):
 
         audit = getattr(prj, 'lane_correction_audit', None)
         if audit is not None and len(audit):
-            os.makedirs(os.path.join(prj.out_dir, 'dq'), exist_ok=True)
-            audit.assign(upc=prj.upc).to_csv(os.path.join(prj.out_dir, 'dq', 'lane_correction_audit.csv'), index=False)
+            storage.makedirs(os.path.join(prj.out_dir, 'dq'))
+            storage.save_csv(audit.assign(upc=prj.upc), os.path.join(prj.out_dir, 'dq', 'lane_correction_audit.csv'))
         if getattr(config, 'LANE_CORRECTION', False) and audit is not None:
             # marker: this silver already has the lane correction (tools/patch_lane_correction_s3.py skips it)
             import json
             from datetime import datetime as _dt
-            os.makedirs(prj.out_dir, exist_ok=True)
-            with open(os.path.join(prj.out_dir, 'lane_correction.json'), 'w', encoding='utf-8') as fh:
+            storage.makedirs(prj.out_dir)
+            with storage.open_text(os.path.join(prj.out_dir, 'lane_correction.json'), 'w') as fh:
                 json.dump({'lane_correction': True, 'by': 'silver run', 'at': _dt.now().isoformat(timespec='seconds'),
                            'params': config.LANE_CORRECTION_PARAMS,
                            'rows_moved': int(audit['rows_moved'].fillna(0).sum())}, fh)
@@ -239,9 +240,9 @@ def main():
 
     rep = pd.DataFrame(report)
     out_root = args.out or config.OUTPUT_ROOT
-    os.makedirs(os.path.join(out_root, '_batches'), exist_ok=True)
+    storage.makedirs(os.path.join(out_root, '_batches'))
     path = os.path.join(out_root, '_batches', f"batch={datetime.now():%Y%m%d_%H%M%S}.csv")
-    rep.to_csv(path, index=False)
+    storage.save_csv(rep, path)
 
     bad = rep[rep['status'].isin(['FAILED', 'FAIL'])]
     print(f"\n{'═' * 80}\nBatch report: {path}")

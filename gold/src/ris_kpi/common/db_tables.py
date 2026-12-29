@@ -15,7 +15,7 @@ from pathlib import Path
 import pandas as pd
 
 from ris_kpi.common import s3
-from ris_kpi.common.io import find_table_file, local_file, read_text_csv, suffix_of
+from ris_kpi.common.io import find_table_file, read_text_csv, source, suffix_of
 
 log = logging.getLogger(__name__)
 
@@ -60,8 +60,7 @@ def find_db_table(db_dir, table):
 def read_db_table(location):
     """All columns as text, empty cells as null (as the original DB fetch returned them)."""
     if suffix_of(location) == ".parquet":
-        with local_file(location) as path:
-            df = pd.read_parquet(path)
+        df = pd.read_parquet(source(location))
         return df.astype("string").astype(object).where(df.notna(), None)
     return read_text_csv(location, empty_as_null=True)
 

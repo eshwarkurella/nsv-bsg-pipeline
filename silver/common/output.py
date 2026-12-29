@@ -11,6 +11,7 @@ import time
 import pandas as pd
 
 import config
+from common import files as storage
 
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -29,12 +30,12 @@ def _excel_ready(df):
 
 
 def _write_one(df, folder, table):
-    os.makedirs(folder, exist_ok=True)
+    storage.makedirs(folder)
     base = os.path.join(folder, table)
     if config.WRITE_PARQUET:
-        df.to_parquet(base + '.parquet', index=False)
+        storage.save(base + '.parquet', lambda target: df.to_parquet(target, index=False))
     if config.WRITE_CSV:
-        df.to_csv(base + '.csv', index=False, encoding='utf-8-sig')
+        storage.save_csv(df, base + '.csv', encoding='utf-8-sig')
     if config.WRITE_EXCEL:
         if len(df) > EXCEL_MAX_ROWS:
             print(f"    skip Excel for {table}: {len(df):,} rows > Excel limit")
@@ -47,7 +48,7 @@ def _write_one(df, folder, table):
         sheet = table[:31]
         target = base + '.xlsx'
         try:
-            _write_excel(df, target, engine, sheet)
+            storage.save(target, lambda t: _write_excel(df, t, engine, sheet))
         except PermissionError:
             # file is open in Excel (Windows locks it) → write a copy next to it, do not fail the table
             alt = f"{base}_{pd.Timestamp.now():%Y%m%d_%H%M%S}.xlsx"
@@ -56,7 +57,10 @@ def _write_one(df, folder, table):
 
 
 def _write_excel(df, path, engine, sheet):
-    with pd.ExcelWriter(path, engine=engine) as w:
+    # into memory: xlsxwriter must not use its temporary files on disk either
+    options = ({'engine_kwargs': {'options': {'in_memory': True}}}
+               if engine == 'xlsxwriter' and not isinstance(path, str) else {})
+    with pd.ExcelWriter(path, engine=engine, **options) as w:
         _excel_ready(df).to_excel(w, sheet_name=sheet, index=False)
         if engine == 'xlsxwriter':
             ws = w.sheets[sheet]

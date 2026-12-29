@@ -29,6 +29,7 @@ import numpy as np
 import pandas as pd
 
 import config
+from common import files as storage
 from common.utils import pick, num, parse_chainage, norm_name
 
 # defect → (D2 value group, D2 breach flag 'Current Cycle | L1 <...>', D2 'Failing Lanes' group, silver column)
@@ -53,7 +54,7 @@ def _load_outputs(prj, tables):
             df = tables.get(key)
         else:
             f = os.path.join(prj.out_dir, config.HIERARCHY_FOLDER, f'{name}.parquet')
-            df = pd.read_parquet(f) if os.path.exists(f) else None
+            df = pd.read_parquet(storage.source(f)) if storage.exists(f) else None
         if df is not None and (len(df) or key == 'master_pothole'):  # no pothole built: D2 potholes are mismatches
             out[key] = df
     return out
@@ -204,12 +205,12 @@ def run_dq(prj, tables=None):
     res = pd.DataFrame(rows)
     res.insert(0, 'upc', prj.upc)
     out = os.path.join(prj.out_dir, 'dq')
-    os.makedirs(out, exist_ok=True)
-    res.to_csv(os.path.join(out, 'dq_summary.csv'), index=False)
+    storage.makedirs(out)
+    storage.save_csv(res, os.path.join(out, 'dq_summary.csv'))
     m = pd.DataFrame(mism, columns=['check', 'defect', 'lane', 'level', 'bin_start', 'd2_value', 'silver_value', 'diff',
                                     'reason'])
     m.insert(0, 'upc', prj.upc)
-    m.to_csv(os.path.join(out, 'dq_mismatches.csv'), index=False)
+    storage.save_csv(m, os.path.join(out, 'dq_mismatches.csv'))
 
     judged = res[res['status'].isin(['PASS', 'FAIL'])]
     n_pass = int((judged['status'] == 'PASS').sum())

@@ -104,7 +104,7 @@ SELECT on `master_upc_project`, SELECT / INSERT / DELETE on the DLM tables, SELE
 
 | Keys | Used by |
 |---|---|
-| `BUCKET`, `REGION`, `RAW_S3_ROOT`, `BRONZE_PREFIX`, `SILVER_PREFIX`, `MASTER_PROJECT_S3`, `WORK_DIR` | bronze, silver |
+| `BUCKET`, `REGION`, `RAW_S3_ROOT`, `BRONZE_PREFIX`, `SILVER_PREFIX`, `MASTER_PROJECT_S3` | bronze, silver |
 | `IMAGE_UPLOAD_URL`, `IMAGE_UPLOAD_WORKERS` | images |
 | `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_SCHEMA`, `DB_PASSWORD` / `DB_SECRET_NAME`, `MASTER_PROJECT_TABLE` | push_silver, push_gold |
 | `RIS_KPI_STORAGE`, `S3_DB_TABLES_DIR`, `S3_SILVER_INPUT_DIR`, `S3_GOLD_OUTPUT_DIR`, `DROP_ROWS_WITHOUT_IDS` | gold, push_gold |

@@ -15,7 +15,6 @@ import io
 import logging
 import re
 import shutil
-import tempfile
 from datetime import date
 from pathlib import Path, PurePosixPath
 
@@ -23,7 +22,7 @@ import pandas as pd
 
 from ris_kpi import config
 from ris_kpi.common import s3
-from ris_kpi.common.io import exists, join, local_file
+from ris_kpi.common.io import csv_bytes, exists, join, source
 
 log = logging.getLogger(__name__)
 
@@ -99,9 +98,8 @@ def require_latest(root, name):
 
 def read_text(location, empty_as_null=True):
     """CSV with every column as text; empty_as_null=False keeps empty cells as '' (written back unchanged)."""
-    with local_file(location) as path:
-        return pd.read_csv(path, dtype=str, keep_default_na=empty_as_null, na_filter=empty_as_null,
-                           encoding="utf-8-sig", low_memory=False)
+    return pd.read_csv(source(location), dtype=str, keep_default_na=empty_as_null, na_filter=empty_as_null,
+                       encoding="utf-8-sig", low_memory=False)
 
 
 def as_text(df, empty_as_null=True):
@@ -131,11 +129,9 @@ def save_run(df, root, name, run_date):
     out = join(dated_dir(root, run_date), f"{name}.csv")
     latest = latest_location(root, name)
     if s3.is_s3_uri(out):
-        with tempfile.TemporaryDirectory(prefix="ris_kpi_") as tmp:
-            path = Path(tmp) / f"{name}.csv"
-            df.to_csv(path, index=False)
-            s3.upload(path, out)
-            s3.upload(path, latest)
+        data = csv_bytes(df)
+        s3.write(data, out)
+        s3.write(data, latest)
     else:
         Path(out).parent.mkdir(parents=True, exist_ok=True)
         df.to_csv(out, index=False)

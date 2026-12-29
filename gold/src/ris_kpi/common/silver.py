@@ -21,7 +21,7 @@ import pandas as pd
 
 from ris_kpi import config
 from ris_kpi.common import s3
-from ris_kpi.common.io import local_file
+from ris_kpi.common.io import source, suffix_of
 from ris_kpi.common.keys import filter_upcs, to_str_id, upc_slash
 
 log = logging.getLogger(__name__)
@@ -174,14 +174,13 @@ def one_per_folder(locations, name):
 
 def _read(location, columns=None):
     """One silver file, every column as text (columns: only these, when given)."""
-    with local_file(location) as path:
-        suffix = Path(path).suffix.lower()
-        if suffix == ".parquet":
-            df = pd.read_parquet(path, columns=columns)
-            return df.astype("string")
-        if suffix == ".xlsx":
-            return pd.read_excel(path, dtype=str, usecols=columns)
-        return pd.read_csv(path, dtype=str, encoding="utf-8-sig", low_memory=False, usecols=columns)
+    file, suffix = source(location), suffix_of(location)
+    if suffix == ".parquet":
+        df = pd.read_parquet(file, columns=columns)
+        return df.astype("string")
+    if suffix == ".xlsx":
+        return pd.read_excel(file, dtype=str, usecols=columns)
+    return pd.read_csv(file, dtype=str, encoding="utf-8-sig", low_memory=False, usecols=columns)
 
 
 def normalise(df):
