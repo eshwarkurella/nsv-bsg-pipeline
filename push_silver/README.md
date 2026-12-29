@@ -18,6 +18,17 @@ Works with the output of both pipelines (`<UPC>/dlm_kpi_new/*.parquet`):
 **Cracking and ravelling are not pushed** (`SKIPPED_GROUPS` in `dhms_push/config.py`): their rows in the database are
 neither deleted nor inserted. `--tables` with the table name still pushes them.
 
+**Geometry is pushed only when the road has none in the database** (`dhms_push/geometry_present.py`; any phase / cycle
+of the UPC counts, rows marked `is_deleted` do not):
+
+| In the database | The push |
+|---|---|
+| `geometry_parent` and its `geometry_child` rows | skips geometry: nothing deleted or inserted |
+| neither | pushes geometry |
+| only one of the two | BLOCKER: nothing of the survey is pushed |
+
+To replace it: `tools/push_geometry.py`, or `--tables` with the geometry tables.
+
 DL tables (`master_line_dl`, `child_line_dl`, `master_point`) are not included yet. The list is `TARGETS` in
 `dhms_push/config.py`.
 
@@ -57,7 +68,8 @@ Without `--apply` nothing is written (the check runs in a READ ONLY transaction)
 
 `upc_code` (else `upc`) + `phase` + `cycle`, whichever the table has, compared without case / separators.
 `geometry_parent` has no phase / cycle and `geometry_child` has no UPC column (found by
-`parent_id = <UPC>_geometry_parent`): geometry is per road, so a push replaces the UPC's geometry.
+`parent_id = <UPC>_geometry_parent`): geometry is per road, so a push that writes geometry
+(see above) replaces the UPC's geometry.
 The report shows, per table, which columns were used.
 
 ### Values

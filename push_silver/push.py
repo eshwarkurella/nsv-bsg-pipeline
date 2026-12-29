@@ -18,6 +18,8 @@ What happens:
        replace (default): delete this survey's rows (UPC + phase + cycle) in each table, then insert;
        append:            insert only.
     Any error → everything is rolled back, the database is unchanged.
+    Geometry is pushed only when the road has none in the database (any phase / cycle); incomplete geometry there
+    is a BLOCKER (dhms_push/geometry_present.py). --tables with the geometry tables still replaces it.
 
 Without --apply nothing is written (the check runs in a READ ONLY transaction).
 Report: reports/<time>_<db>_<UPC>/report.md (+ summary.csv, issues.csv, columns.csv, ddl/, push_log.csv).
@@ -39,6 +41,7 @@ from dhms_push import config
 from dhms_push.compare import compare
 from dhms_push.copy_load import load as copy_load
 from dhms_push.fk_fix import resolve as resolve_foreign_keys
+from dhms_push.geometry_present import TABLES as GEOMETRY, geometry_in_db
 from dhms_push.id_prefix import prefix_ids
 from dhms_push.prepare import rows_for_insert
 from dhms_push.project_ids import apply_ids, lookup_ids
@@ -143,6 +146,19 @@ def main() -> int:
                                "issue": f"project ids: {ids['how']} — the id columns would stay NULL"})
         run_issues += [{"table": "(ids)", "severity": "WARNING", "column": m.split(" ")[0],
                         "issue": f"project id not available: {m}"} for m in ids["missing"]]
+        kept = set()                                        # geometry already in the database: not pushed again
+        if not wanted and any(frames.get(g) is not None for g in GEOMETRY):
+            state, detail = geometry_in_db(conn, db.schema, survey["upc"] or "")
+            if state == "present":
+                kept = set(GEOMETRY)
+                frames.update(dict.fromkeys(GEOMETRY))
+                print(f"Geometry already in {db.name}: skipped, nothing deleted or inserted ({detail})")
+            elif state == "incomplete":
+                print(f"!! Geometry incomplete in {db.name}: {detail}")
+                run_issues.append({"table": "(geometry)", "severity": "BLOCKER", "column": "",
+                                   "issue": f"geometry incomplete in the database: {detail}"})
+            elif state == "missing":
+                print(f"Geometry not in {db.name}: pushed")
         all_issues += run_issues
 
         filled, scopes, svals, slow = {}, {}, {}, []
@@ -180,7 +196,7 @@ def main() -> int:
         for table, name, group in targets:                  # 3) check every table
             t, scope = defs[table], scopes[table]
             df = prepared.get(table, frames[table])
-            cols, issues = compare(t, df, conn, scope=scope, mode=a.mode, pushed=prepared)
+            cols, issues = ([], []) if table in kept else compare(t, df, conn, scope=scope, mode=a.mode, pushed=prepared)
             issues = [i for i in fk_issues if i["table"] == table] + issues
             all_cols += cols
             all_issues += issues
@@ -200,7 +216,8 @@ def main() -> int:
                  "blockers": int((sev == "BLOCKER").sum()), "warnings": int((sev == "WARNING").sum()),
                  "silver_path": paths[table]}
             summary.append(s)
-            state = ("skipped (no silver file)" if df is None else "TABLE NOT IN DB" if not t.exists else
+            state = ("skipped (already in DB)" if table in kept else "skipped (no silver file)" if df is None else
+                     "TABLE NOT IN DB" if not t.exists else
                      "ok" if not s["blockers"] else f"{s['blockers']} BLOCKER(S)")
             print(f"  {table:28s} {state:24s}" + ("" if df is None else
                   f" insert {s['to_insert']:7,} | delete {s['to_delete']:7,} | warnings {s['warnings']}"))
