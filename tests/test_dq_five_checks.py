@@ -97,9 +97,9 @@ def test_one_bad_lane_fails(tmp_path):
     assert set(r.loc[failed(r), "failed_lanes"]) == {"R1"}
 
 
-def test_no_limit_in_d2_fails_the_breach(tmp_path):
-    r = run(tmp_path, limits=(2000, None))
-    assert failed(r) == ["rutting breach"] and "no CA limit in D2" in r.loc["rutting breach", "note"]
+def test_no_limit_in_d2_uses_the_standard_limit(tmp_path):
+    r = run(tmp_path, limits=(2000, None), tables={"child_rutting_as_per_ca": silver(RUT100, 5)})
+    assert not failed(r) and "limit > 5" in r.loc["rutting breach", "note"]
 
 
 def test_pothole_area(tmp_path):

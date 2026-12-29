@@ -90,6 +90,10 @@ IRC_STANDARD_THRESHOLDS = {'roughness': 2400.0,      # mm/km (BI)
                            'rutting': 10.0,          # mm
                            'cracking': 30.0}         # % lane area
 IRC_DEFAULT_OPERATOR = '>'
+# CA limits used when D2 gives none (blank or 0, e.g. a D2 with only the IRC sheet): value > limit = breach. The IRC
+# limits are never used in their place. Cracking / ravelling: no standard, they stay as D2 gives them.
+CA_STANDARD_THRESHOLDS = {'roughness': 2400.0,       # mm/km (BI)
+                          'rutting': 5.0}            # mm
 PAVEMENT_ALIASES = {'asphalt': 'Bituminous'}          # 'Asphalt' = Bituminous
 
 # PCI weights (sum = 1.0). Roughness input = IRI (m/km). Blank inputs are not counted: only 10 m slots

@@ -111,3 +111,25 @@ def test_compare_uses_the_main_carriageway_summary():
     files.s3 = SimpleNamespace(list_objects_v2=lambda Bucket, Prefix: {"Contents": [{"Key": Prefix + n} for n in names]})
     data, note = files.summary(SimpleNamespace(folder="f"))
     assert data["from"].endswith(names[0]) and note == f"2 D2 Summary sheets: {names[0]} is used"
+
+
+@pytest.mark.parametrize("empty", [0, None])
+def test_no_ca_limit_uses_the_standard_one(tmp_path, capsys, empty):       # N/06007/01001/MP: only the IRC sheet
+    p = one(tmp_path, summary("mm/km", "mm"), rough=empty, rut=empty)
+    assert p.thr["ca"]["roughness"] == 2400 and p.thr["ca"]["rutting"] == 5
+    assert p.thr["irc"]["rutting"] == 10 and p.thr["ca"]["cracking"] is None
+    info = P.resolve_thresholds(p)
+    assert info["ops"]["ca", "rutting"] == ">" and "standard" in info["src"]["ca", "rutting"]
+    P.check_summary_limits(p)                                              # nothing to compare: no stop
+    assert "CA rutting limit is not in D2 → standard limit 5 used" in capsys.readouterr().out
+
+
+def test_only_the_missing_limit_is_replaced(tmp_path):
+    p = one(tmp_path, summary("1800mm/km", "0mm"), rough=1800, rut=0)
+    assert p.thr["ca"]["roughness"] == 1800 and p.thr["ca"]["rutting"] == 5
+    P.check_summary_limits(p)
+
+
+def test_a_limit_only_in_the_summary_stops_the_survey(tmp_path):
+    with pytest.raises(ValueError, match="CA rutting: Inputs"):
+        P.check_summary_limits(one(tmp_path, summary(rut="10mm"), rut=None))

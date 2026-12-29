@@ -574,6 +574,8 @@ def read_summary_limits(prj):
                 m = re.match(r'[\s<>=≤≥]*(\d[\d,]*(?:\.\d+)?)', str(grid[r].get(col, '')))
                 if m:
                     v = _num(m.group(1))
+                    if v == 0:                                  # not filled in
+                        continue
                     v = round(630.0 * v ** 1.12, 2) if d == 'roughness' and v < 100 else v      # IRI -> BI, as below
                     found.setdefault((title, d), []).append((v, pavement, r in hidden))
     return {k: [(v, p) for v, p, h in x if not h] or [(v, p) for v, p, _ in x] for k, x in found.items()}, path
@@ -636,7 +638,8 @@ def read_header_thresholds(prj):
 # 4. Threshold resolution
 #    1) D2 Inputs (Thresholds) JSON  2) D2 data dictionary JSON  3) D2 limit column
 #    (roughness from D2 given as IRI m/km → converted to BI mm/km)
-#    No defaults: not in D2 → None (threshold_value / breach_flag / road_condition NULL; DQ flags it).
+#    CA roughness / rutting blank or 0 in D2 → config.CA_STANDARD_THRESHOLDS. No other CA defaults: not in D2 → None
+#    (threshold_value / breach_flag / road_condition NULL; DQ flags it).
 #    Operator from 1) ('>' = strictly greater), else '>='.
 # ═════════════════════════════════════════════════════════════════════════════
 DEFECTS = list(config.THRESHOLD_DEFECTS)
@@ -657,6 +660,8 @@ def resolve_thresholds(prj):
     src, ops, units, intervals = {}, {}, {}, {}
 
     def put(std, d, value, source):
+        if std == 'ca' and d in config.CA_STANDARD_THRESHOLDS and value == 0:
+            return                                              # 0 = not filled in, every row would be a breach
         if d in thr[std] and thr[std][d] is None and value is not None:
             thr[std][d] = float(value)
             src[(std, d)] = source
@@ -719,7 +724,14 @@ def resolve_thresholds(prj):
             ops[('irc', d)] = config.IRC_DEFAULT_OPERATOR
         if thr['irc'][d] is not None and ('irc', d) not in ops:
             ops[('irc', d)] = config.IRC_DEFAULT_OPERATOR
-    # 5) CA: NO defaults — a defect with no D2 CA threshold stays None (the DQ breach check FAILs)
+    # 5) CA: roughness / rutting without a D2 CA limit → standard limit (never the IRC one); any other defect stays
+    #    None (the DQ breach check FAILs)
+    for d, v in config.CA_STANDARD_THRESHOLDS.items():
+        if d in thr['ca'] and thr['ca'][d] is None:
+            thr['ca'][d], src[('ca', d)] = float(v), 'standard CA limit, not in D2'
+            ops.setdefault(('ca', d), '>')
+            units[('ca', d)] = {'roughness': 'mm/km', 'rutting': 'mm'}[d]
+            print(f"  WARNING: CA {d} limit is not in D2 → standard limit {v:g} used")
     for std in ['ca', 'irc']:
         for d in DEFECTS:
             if thr[std][d] is None:
