@@ -878,12 +878,13 @@ class Project:
         """Pavement type per D4 10 m row and side, from the D4 Data Sheet 'Flexible/Rigid (LHS)' / '(RHS)' columns:
            Flexible -> Asphalt, Rigid -> Cement Concrete (also 1 / 2, see
            D4_PAVEMENT_TYPES). LHS = L lanes (Increasing), RHS = R lanes (Decreasing).
+           D4 without any pavement type -> the D1 PavementType sheet (_pavement_from_d1).
            Columns: start, end (= start + 10), nh_number, section_code, direction, pavement_type."""
         files = (self.find_files('d4', 'defect', 'report') or
                  self.locate('d4', 'D4 defect report', ('data_sheet',),
                              [('rut depth',), ('roughness',), ('@ 10 mtr',)]))
         cols_out = ['start', 'end', 'nh_number', 'section_code', 'direction', 'pavement_type']
-        parts = []
+        parts, starts = [], []
         for f in files:
             raw = self.read_any(f)
             cols = list(raw.columns)
@@ -892,6 +893,7 @@ class Project:
             if start_c is None:
                 continue
             start = parse_chainage(raw[start_c])
+            starts.append(start)
             for side, direction in (('lhs', 'Increasing'), ('rhs', 'Decreasing')):
                 c = pick(cols, 'flexible', 'rigid', side)
                 if c is None:
@@ -903,11 +905,39 @@ class Project:
                     'pavement_type': map_d4_pavement(raw[c])}))
         if not parts:
             print("  WARNING: D4 Data Sheet has no 'Flexible/Rigid (LHS)' / '(RHS)' column - no pavement type")
-            return pd.DataFrame(columns=cols_out)
+            return self._pavement_from_d1(starts, cols_out)
         out = pd.concat(parts, ignore_index=True).dropna(subset=['start', 'pavement_type'])
         out = out.drop_duplicates(['direction', 'start'], keep='first').sort_values(['direction', 'start'])
         counts = out.groupby(['direction', 'pavement_type']).size().to_dict()
         print(f"  D4 pavement type (Flexible/Rigid): {counts}")
+        return out[cols_out].reset_index(drop=True) if len(out) else self._pavement_from_d1(starts, cols_out)
+
+    def _pavement_from_d1(self, d4_starts, cols_out):
+        """Pavement type of the D1 PavementType sheet (bronze: d4/d4_d1_pavement_type), as 10 m rows like D4's.
+           Decreasing rows run from the high to the low chainage. A stretch without a type gets no row, so it takes
+           the nearest one (road._sorted_interval_idx), as a gap in D4 does. Empty when there is no such sheet."""
+        files = self.find_files('d4', 'd1_pavement_type')
+        if not files:
+            return pd.DataFrame(columns=cols_out)
+        raw = self.read_any(files[0])
+        a, b = parse_chainage(raw['StartChainage']), parse_chainage(raw['EndChainage'])
+        d1 = pd.DataFrame({'start': np.minimum(a, b) // 10 * 10, 'end': np.maximum(a, b),
+                           'direction': raw['Direction'].astype('string').str.strip().str.capitalize(),
+                           'pavement_type': map_d4_pavement(raw['PavementType'])})
+        d1 = d1[d1['direction'].isin(['Increasing', 'Decreasing'])].dropna()
+        rows = [pd.DataFrame({'start': np.arange(r.start, r.end, 10.0), 'direction': r.direction,
+                              'pavement_type': r.pavement_type}) for r in d1.itertuples()]
+        if not rows:
+            return pd.DataFrame(columns=cols_out)
+        out = pd.concat(rows, ignore_index=True).drop_duplicates(['direction', 'start'], keep='first')
+        out = out.assign(end=out['start'] + 10, nh_number=None, section_code=None).sort_values(['direction', 'start'])
+        km = {k: f"{v / 100:g} km" for k, v in out.groupby(['direction', 'pavement_type']).size().items()}
+        print(f"  WARNING: D4 has no pavement type -> D1 PavementType used: {km}")
+        ch = pd.concat(d4_starts).dropna().drop_duplicates() // 10 * 10
+        for d, g in out.groupby('direction'):
+            gap = int((~ch.isin(g['start'])).sum())
+            if gap:
+                print(f"  WARNING: D1 has no pavement type for {gap / 100:g} km of the D4 chainages ({d}) -> the nearest one")
         return out[cols_out].reset_index(drop=True)
 
     @cached_property

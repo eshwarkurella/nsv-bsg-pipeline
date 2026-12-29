@@ -13,10 +13,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))     # allows: python deliverables/d4.py ...
 
 import settings
+from nsv.excel import ExcelWorkbook
+from nsv.log import get_logger
+from nsv.matching import normalize_name
 from nsv.pipeline import extract_everything, extract_unmatched_files, extract_image_folders, extract_workbook, find_workbooks
 from nsv.run import Run
 
 DELIVERABLE = "d4"
+logger = get_logger("nsv.d4")
 
 
 # =============================================================================
@@ -90,6 +94,34 @@ for _key, _cfg in WORKBOOKS.items():
 
 
 # =============================================================================
+# D1: only the pavement type (RIS_DataTemplate.xlsx, sheet PavementType). Silver uses it when D4 has none.
+# =============================================================================
+D1_PAVEMENT = ["StartChainage", "EndChainage", "Direction", "PavementType"]
+
+
+def save_d1_pavement(run):
+    """The sheet as d4/d4_d1_pavement_type; no D1, no sheet or an unreadable file never stops the survey."""
+    try:
+        files = [f for f in settings.INPUT.list_files(run.survey.raw_path("d1"))
+                 if f.lower().endswith((".xlsx", ".xlsm")) and "risdatatemplate" in normalize_name(f.rsplit("/", 1)[-1])
+                 and not f.rsplit("/", 1)[-1].startswith("~$")]
+        for path in sorted(files):
+            wb = ExcelWorkbook(path.rsplit("/", 1)[-1], settings.INPUT.read_bytes(path))
+            sheet = next((n for n in wb.sheet_names if normalize_name(n, False) == "pavementtype"), None)
+            df = wb.read_table(sheet, {"header_row": 1}).to_frame() if sheet else None
+            wb.close()
+            if df is None or not set(D1_PAVEMENT) <= set(df.columns) or not df["PavementType"].notna().any():
+                continue
+            df = df[D1_PAVEMENT].astype("string")
+            run.save_table(df, "d1", "pavement_type")
+            logger.info(f"[d1] {path}: PavementType saved, {int(df['PavementType'].notna().sum())} of {len(df)} rows filled")
+            return
+        logger.info("[d1] no pavement type (RIS_DataTemplate.xlsx, sheet PavementType)")
+    except Exception as e:                                   # noqa: BLE001 - optional input
+        logger.warning(f"[d1] pavement type not read: {type(e).__name__}: {e}")
+
+
+# =============================================================================
 # HOW: the flow
 # =============================================================================
 def run(survey):
@@ -121,6 +153,9 @@ def run(survey):
 
     # ---- block 6: survey images (optional folders) -> one row per image: OCR text + chainage + lat/long ----
     extract_image_folders(run, run.input_folder, IMAGE_FOLDERS, files, IMAGE_LOCATION)
+
+    # ---- block 7: pavement type of D1, for a D4 without it ----
+    save_d1_pavement(run)
 
     # ---- Excel files that are not in the config: every sheet saved as found ----
     extract_unmatched_files(run, check_nulls=True)
