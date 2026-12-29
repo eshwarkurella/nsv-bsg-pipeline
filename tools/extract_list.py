@@ -37,7 +37,7 @@ def read_list(path):
         if parts == [""] or parts[0].lower() == "zone":
             continue
         if (len(parts) != 4 or not re.fullmatch(r"[A-Za-z]", parts[0]) or not (parts[1] + parts[2]).isdigit()
-                or not re.fullmatch(r"[Nn][/_-]\d{5}[/_-]\d{5}[/_-][A-Za-z]{2}", parts[3])):
+                or not re.fullmatch(r"[Nn][/_-]\d{5}[/_-]\d{5}[/_-][A-Za-z]{2}(-[Rr][Cc][Ww])?", parts[3])):
             bad.append(f"  line {n}: {line.strip()}")
             continue
         v = make_survey(*parts)

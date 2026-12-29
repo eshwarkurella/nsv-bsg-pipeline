@@ -32,6 +32,18 @@ def test_other_upcs_as_before(written):
     assert (v.upc, v.upc_code) == (PLAIN, "N_08005_02001_WB")
 
 
+def test_extract_list_takes_rcw_and_still_refuses_wrong_lines(tmp_path):
+    sys.path.insert(0, str(ROOT / "tools"))
+    from extract_list import read_list
+    f = tmp_path / "l.txt"
+    f.write_text("E 1 3 N/08005/02001/WB-RCW\nE 2 1 N/08025/04001/JH-RCW\nE 1 3 N/08005/02001/WB\n")
+    assert [v.upc for v in read_list(f)] == [RCW, "N/08025/04001/JH-RCW", PLAIN]
+    for wrong in ("E 1 3 N/08005/02001/WB-RC", "E 1 3 N/08005/02001/WB-XYZ", "E 1 3 N/08005/02001"):
+        f.write_text(wrong)
+        with pytest.raises(SystemExit, match="Not started"):
+            read_list(f)
+
+
 def test_bronze_names():
     out = run("bronze", "from nsv.survey import Survey, upc_to_folder as f\n"
               "for u in ('N/08005/02001/WB-RCW', 'N/08005/02001/WB'):\n    s = Survey('E','1','3',f(u)); print(s.upc_folder, s.upc, s.upc_code)")
