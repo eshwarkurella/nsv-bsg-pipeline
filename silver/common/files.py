@@ -7,9 +7,21 @@ any other path is a normal file on disk (runs on a local folder, tests).
 import glob as _glob
 import io
 import os
+import re
 
 PREFIX = 'mem:/'
 STORE = {}                       # 'mem:/silver/Zone=A/.../run.log' -> bytes
+
+MAIN_ROAD = re.compile(r'(?<![a-z0-9])mcw(?![a-z0-9])')
+SERVICE_ROAD = re.compile(r'(?<![a-z0-9])sr(?![a-z0-9])|service[ _-]*road')
+
+
+def main_carriageway(names):
+    """D2 delivered twice, main carriageway (MCW) and service road (SR): the MCW files of names; no file marked MCW:
+       all but the SR ones; only SR files: all of them. Order kept."""
+    low = [(n, str(n).replace('\\', '/').rsplit('/', 1)[-1].lower()) for n in names]
+    return ([n for n, x in low if MAIN_ROAD.search(x)] or [n for n, x in low if not SERVICE_ROAD.search(x)]
+            or list(names))
 
 
 def in_memory(path):

@@ -25,6 +25,8 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
+sys.path.append(str(ROOT / "silver"))
+from common.files import main_carriageway  # noqa: E402
 from extract_list import Folder  # noqa: E402
 from pipeline.settings import load_settings  # noqa: E402
 from pipeline.stages import gold_folder  # noqa: E402
@@ -148,13 +150,15 @@ class Files:
             return None
 
     def summary(self, v):
-        """(Summary cells of the D2 comparison workbook, note). Several workbooks: the last name, as silver does."""
+        """(Summary cells of the D2 comparison workbook, note). Several workbooks: the main carriageway one, as
+        silver does (more than one of those: the last name)."""
         bucket, prefix = f"{self.bronze}/{v.folder}/d2/meta/"[len("s3://"):].split("/", 1)
         names = sorted(o["Key"] for o in self.s3.list_objects_v2(Bucket=bucket, Prefix=prefix).get("Contents", [])
                        if re.search(r"summary.*cells\.json$", o["Key"].rsplit("/", 1)[-1].lower()))
         if not names:
             return None, ""
-        note = f"{len(names)} D2 Summary sheets: {names[-1].rsplit('/', 1)[-1]} is used" if len(names) > 1 else ""
+        total, names = len(names), main_carriageway(names)
+        note = f"{total} D2 Summary sheets: {names[-1].rsplit('/', 1)[-1]} is used" if total > 1 else ""
         return json.loads(self.read(f"s3://{bucket}/{names[-1]}")), note
 
     def view(self, v):

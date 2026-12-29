@@ -435,7 +435,7 @@ def _split_cell(ref):
 
 
 def find_meta(prj, *must):
-    """Newest JSON in d2/<run>/meta whose name contains all words."""
+    """Newest JSON in d2/<run>/meta whose name contains all words (MCW and SR workbook: the MCW one)."""
     d = prj.d_dirs.get('d2')
     if not d:
         return None
@@ -443,6 +443,10 @@ def find_meta(prj, *must):
     if not storage.isdir(meta):
         return None
     hits = sorted(f for f in storage.listdir(meta) if f.endswith('.json') and all(m in f.lower() for m in must))
+    used = storage.main_carriageway(hits)
+    if len(used) < len(hits):
+        print(f"  D2 {' '.join(must)}: main carriageway file used, not: {', '.join(h for h in hits if h not in used)}")
+    hits = used
     if len(hits) > 1:
         print(f"  WARNING: {len(hits)} D2 files for {' '.join(must)}: {hits} - using {hits[-1]}")
     return os.path.join(meta, hits[-1]) if hits else None
@@ -540,6 +544,71 @@ def _read_inputs_thresholds(prj):
         if fs:
             out[(std, defect)] = _pick_threshold(prj, std, defect, fs)
     return out, path
+
+
+def read_summary_limits(prj):
+    """({(standard, defect): [(limit, pavement or None)]}, path): the 'Permissible Limit' rows of the current cycle in
+       the D2 'Summary' sheet ('2400mm/km', '5mm', '5%'), hidden rows only when nothing else is shown."""
+    path = find_meta(prj, 'summary', 'cells')
+    if not path:
+        return {}, None
+    with storage.open_text(path) as f:
+        data = json.load(f)
+    grid = {}
+    for c in data.get('cells', []):
+        r, col = _split_cell(c.get('cell'))
+        if r is not None and c.get('value') not in (None, ''):
+            grid.setdefault(r, {})[col] = c['value']
+    hidden = set(data.get('hidden_rows') or [])
+    found, title, header, table = {}, None, {}, ''
+    for r in sorted(grid):
+        label = str(grid[r].get(1, '')).strip().lower()
+        columns = {col: str(v).strip().lower() for col, v in grid[r].items() if col > 1}
+        if 'roughness' in columns.values():                     # header row: 'Current Cycle - Flexible' | Roughness | ..
+            header, table = {c: d for c, d in columns.items() if d in ('roughness', 'rutting', 'cracking')}, label
+        if label in ('contract agreement', 'irc'):
+            title = 'ca' if label == 'contract agreement' else 'irc'
+        elif label.startswith('permissible limit') and title and 'previous' not in table:
+            pavement = 'Cement Concrete' if 'rigid' in table else 'Asphalt' if 'flexible' in table else None
+            for col, d in header.items():
+                m = re.match(r'[\s<>=≤≥]*(\d[\d,]*(?:\.\d+)?)', str(grid[r].get(col, '')))
+                if m:
+                    v = _num(m.group(1))
+                    v = round(630.0 * v ** 1.12, 2) if d == 'roughness' and v < 100 else v      # IRI -> BI, as below
+                    found.setdefault((title, d), []).append((v, pavement, r in hidden))
+    return {k: [(v, p) for v, p, h in x if not h] or [(v, p) for v, p, _ in x] for k, x in found.items()}, path
+
+
+def check_summary_limits(prj):
+    """The limits of the breach flags must be the 'Permissible Limit' of the D2 Summary sheet. Roughness / rutting that
+       differ stop the survey (ValueError); cracking and a limit that is not in the Summary are only printed."""
+    limits, path = read_summary_limits(prj)
+    if not path:
+        print("  WARNING: D2 has no Summary sheet - limits not checked")
+        return
+    pav = getattr(prj, 'd4_pavement', None)
+    road = set(pav['pavement_type'].dropna()) if pav is not None and len(pav) else set()
+    same, wrong = [], []
+    for std in ('ca', 'irc'):
+        for d in ('roughness', 'rutting', 'cracking'):
+            ours, theirs = prj.thr[std].get(d), limits.get((std, d), [])
+            if len(road) == 1:                                  # a Flexible and a Rigid table: the one of the road
+                theirs = [x for x in theirs if x[1] in road] or theirs
+            values = sorted({v for v, _ in theirs})
+            shown = ' / '.join(f'{v:g}' for v in values)
+            if not values:
+                print(f"  WARNING: {std.upper()} {d} limit is not in the D2 Summary - not checked")
+            elif ours is not None and any(abs(ours - v) <= 0.001 * abs(v) for v in values):
+                same.append(f"{std.upper()} {d} {shown}")
+            else:
+                text = f"{std.upper()} {d}: Inputs (Thresholds) {'none' if ours is None else f'{ours:g}'}, Summary {shown}"
+                if d == 'cracking':
+                    print(f"  WARNING: limit differs in D2, {text}")
+                else:
+                    wrong.append(text)
+    if wrong:
+        raise ValueError(f"D2 limits do not match: {'; '.join(wrong)} - ask the vendor which one is right")
+    print(f"  Limits same in the D2 Summary: {', '.join(same) or 'none compared'}")
 
 
 def read_header_thresholds(prj):
@@ -724,7 +793,8 @@ class Project:
                 continue
             if stem not in best or _EXT_RANK[ext.lower()] < _EXT_RANK[os.path.splitext(best[stem])[1].lower()]:
                 best[stem] = f
-        return [os.path.join(d, f) for f in sorted(best.values())]
+        names = sorted(best.values())
+        return [os.path.join(d, f) for f in (storage.main_carriageway(names) if dkey == 'd2' else names)]
 
     @staticmethod
     def read_any(path):

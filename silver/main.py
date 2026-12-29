@@ -25,6 +25,7 @@ import pandas as pd
 import config
 from common import files as storage
 from common.output import parse_args, make_project
+from common.project import check_summary_limits
 from tables import (master_rutting_child_10m, master_rutting_child_100m, master_rutting_parent,
                     master_roughness_child_10m, master_roughness_child_100m, master_roughness_parent,
                     master_cracking, master_cracking_child_100m, master_cracking_parent,
@@ -116,6 +117,7 @@ def run_project(args, steps, project_dir=None):
             print(f"  Survey dates: {prj.tracker_ctx['survey_start_date']} → {prj.tracker_ctx['survey_end_date']} "
                   f"({prj.survey_date_range[2]})")
             prj.print_thresholds()
+            check_summary_limits(prj)                            # before any breach flag is set
             print(f"  Survey date: {prj.survey_ts} (defect_id date {prj.survey_date_str})")
             print(f"  NH number: {prj.nh_number[0]} (from {prj.nh_number[1]}); section code: "
                   f"{prj.road.section_source}; carriageway: {prj.road.carriageway_source}")
