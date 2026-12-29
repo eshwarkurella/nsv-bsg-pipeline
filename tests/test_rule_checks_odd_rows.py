@@ -33,3 +33,26 @@ def test_every_built_row_has_its_own_d4_value(starts):
 def test_the_same_chainage_twice_still_stops_the_survey():                      # N/09003/01001/HR
     with pytest.raises(ValueError, match="same chainage more than once: 1 lane rows, first at L1 10 m"):
         rc._expected_metric(SimpleNamespace(d4_long=d4([0, 10, 10, 20])), "rutting", "child_10m")
+
+
+@pytest.mark.parametrize("labels, expected", [(["Good", "Poor"], "Poor"), (["Poor ", "Good "], "Poor "), ([None, "Fair"], "Fair"),
+                                              (["Good", "Very Good"], "Good")])
+def test_two_rows_in_one_10m_take_the_worst_label_as_the_tables(labels, expected):     # N/09058/01001/TS
+    from common.finalize import d4_condition
+    rows = d4([94090, 94092]).assign(vc_rut_ca=labels)
+    prj = SimpleNamespace(d4_long=rows)
+    assert rc._d4_labels(prj, "vc_rut_ca").to_dict() == {("L1", 94090): expected}
+    assert d4_condition(prj, "rutting", "ca", 10).to_dict() == {("L1", 94090): expected}
+
+
+def test_a_wrong_label_in_the_table_still_fails():
+    rows = d4([94080, 94090, 94092]).assign(vc_rut_ca=["Good", "Good", "Poor"], vc_rut_irc=["Good", "Good", "Poor"])
+    prj = SimpleNamespace(d4_long=rows, thr={"ca": {"rutting": 5.0}, "irc": {"rutting": 10.0}})
+
+    def failures(third):
+        t = pd.DataFrame({"lane": "L1", "start_chainage": [94080, 94090, 94092], "metric_value": rows["rut"],
+                          "threshold_name": "As per CA", "rating_ca": ["Good", "Poor", third], "rating_irc": ["Good", "Poor", third]})
+        t = pd.concat([t, t.assign(threshold_name="As per IRC")], ignore_index=True)
+        return {r["check"]: r["failures"] for r in rc._rating_checks(prj, "master_rutting_child_10m", t, "rutting", "child_10m")}
+
+    assert failures("Poor")["rating_ca"] == 0 and failures("Good")["rating_ca"] == 2       # CA + IRC row

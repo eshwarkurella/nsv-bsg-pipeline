@@ -170,10 +170,7 @@ def check_table(prj, table, df):
                         'NULL when metric is blank or there is no D2 threshold'))
         # severity
         if level == 'child_10m' and d in VC:
-            d4 = prj.d4_long                                     # label of the 10 m the row starts in, as the tables
-            lab = pd.Series(d4[f'{VC[d]}_{k}'].values, index=pd.MultiIndex.from_arrays(
-                [d4['lane'], d4['start_chainage'].astype('int64') // 10 * 10])).dropna()
-            lab = lab[~lab.index.duplicated()]
+            lab = _d4_labels(prj, f'{VC[d]}_{k}')
             ev = lab.reindex(pd.MultiIndex.from_arrays([s['lane'], s['start_chainage'].astype('int64') // 10 * 10])).values
             ev = np.where(pd.isna(ev), [exp_severity_calc(d, k, v, t) for v in mv], ev)
             note = 'D4 Visual Condition (calculated where D4 is blank)'
@@ -200,6 +197,19 @@ def check_table(prj, table, df):
     return out
 
 
+def _d4_labels(prj, col):
+    """D4 label per (lane, 10 m): two D4 rows in one 10 m (94090 and 94092) -> the worst label, as the tables."""
+    import config
+    d4 = prj.d4_long
+    x = pd.DataFrame({'lane': d4['lane'].values, 'b': d4['start_chainage'].astype('int64').values // 10 * 10,
+                      'label': d4[col].values}).dropna(subset=['label'])
+    order = list(config.CONDITION_SEVERITY_ORDER)                                          # worst first
+    text = x['label'].astype(str).str.strip().str.lower()
+    x['rank'] = [next((i for i, k in enumerate(order) if t.startswith(k)), len(order)) for t in text]
+    x = x.sort_values('rank', kind='mergesort').drop_duplicates(['lane', 'b'])
+    return x.set_index(['lane', 'b'])['label']
+
+
 def _rating_checks(prj, table, df, d, level):
     """rating_ca / rating_irc: 10 m → D4 label of that standard where present, else formula; 100 m / 1 km → formula."""
     out = []
@@ -209,11 +219,7 @@ def _rating_checks(prj, table, df, d, level):
         ev = pd.Series([exp_rating(d, k, v, t) for v in mv], index=df.index, dtype=object)
         n_d4 = 0
         if level == 'child_10m' and d in VC:
-            d4 = prj.d4_long
-            lab = pd.Series(d4[f'{VC[d]}_{k}'].values, index=pd.MultiIndex.from_arrays(
-                [d4['lane'], d4['start_chainage'].astype('int64') // 10 * 10]))    # same 10 m key on both sides
-            lab = lab[lab.notna()]
-            lab = lab[~lab.index.duplicated()]
+            lab = _d4_labels(prj, f'{VC[d]}_{k}')                                  # same 10 m key on both sides
             l4 = pd.Series(lab.reindex(pd.MultiIndex.from_arrays(
                 [df['lane'], df['start_chainage'].astype('int64') // 10 * 10])).values, index=df.index)
             n_d4 = int(l4.notna().sum())
