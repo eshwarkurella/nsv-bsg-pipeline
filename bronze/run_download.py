@@ -4,7 +4,7 @@ copying files and without changing the pipeline.
 
 The download is laid out like this:
     <RAW_ROOT>/Zone B/Phase 3/Cycle 1/N_02017_03001_RJ/<road name>/Deliverable 4 - NHAI One & .../...
-or one folder deeper, when there is only one road section:
+or one folder deeper, when there is only one road section (or MCW next to other parts: only MCW is used):
     .../N_09086_01002_UP/deliverable/Main Carriageway/Deliverable 4 - NHAI One & .../...
 The pipeline expects (settings.RAW_LAYOUT):
     nsv/zone=B/phase=3/cycle=1/N-02017-03001-RJ/d4/...
@@ -58,6 +58,7 @@ LOG_DIR = settings.PROJECT_ROOT / "logs"
 ZONE = re.compile(r"^zone[\s_\-]*([A-Za-z])$", re.IGNORECASE)      # "Zone B", "Zone_B", "Zone-B"
 PHASE = re.compile(r"^phase[\s_\-]*(\d+)$", re.IGNORECASE)
 CYCLE = re.compile(r"^cycle[\s_\-]*(\d+)$", re.IGNORECASE)
+MAIN_CARRIAGEWAY = re.compile(r"(?<![a-z])mcw(?![a-z])|main[\s_\-]*carriage[\s_\-]*way", re.IGNORECASE)
 DELIVERABLE = re.compile(r"^deliverable\s*[-_.]?\s*(\d)\b", re.IGNORECASE)
 
 logger = get_logger("nsv.download")
@@ -76,12 +77,19 @@ def upc_key(text):
     return re.sub(r"[/_\-\s]+", "-", text.strip()).upper()
 
 
-def _several_sections(upc, places):
-    """True (logged as an error) when the deliverables found one folder deeper belong to more than one road section:
-    their chainages can overlap, and taking one of them would lose the rest of the road."""
+def _section(upc, places):
+    """The folder to use when the deliverables are one folder deeper: the only one, else the main carriageway (MCW next
+    to Flyover, as for the D2 workbooks). None (logged as an error) for other road sections: their chainages can
+    overlap, and taking one of them would lose the rest of the road."""
+    main = [p for p in places if MAIN_CARRIAGEWAY.search(re.split(r"[/\\]", p)[-1])]
+    if len(places) > 1 and len(main) == 1:
+        logger.warning(f"{upc}: {len(places)} parts, each with its own deliverables: only the main carriageway is used: "
+                       f"'{main[0]}', not used: {[p for p in places if p != main[0]]}")
+        return main[0]
     if len(places) > 1:
         logger.error(f"{upc}: {len(places)} road sections, each with its own deliverables: {places} - not extracted")
-    return len(places) > 1
+        return None
+    return places[0] if places else None
 
 
 def find_deliverables(root, upcs):
@@ -108,11 +116,11 @@ def find_deliverables(root, upcs):
                     if not any(DELIVERABLE.match(p.name) for p in candidates):
                         candidates = [r for q in candidates if q.parent != upc_dir
                                       for r in q.iterdir() if r.is_dir() and DELIVERABLE.match(r.name)]
-                        if _several_sections(upc, sorted({_plain(p.parent) for p in candidates})):
-                            rows += [[zone, phase, cycle, upc, f"d{DELIVERABLE.match(p.name).group(1)}", _plain(p),
-                                      sum(1 for f in p.rglob("*") if f.is_file()), "ignored (several sections)"]
-                                     for p in sorted(candidates)]
-                            continue
+                        section = _section(upc, sorted({_plain(p.parent) for p in candidates}))
+                        rows += [[zone, phase, cycle, upc, f"d{DELIVERABLE.match(p.name).group(1)}", _plain(p),
+                                  sum(1 for f in p.rglob("*") if f.is_file()), "ignored (several sections)"]
+                                 for p in sorted(candidates) if _plain(p.parent) != section]
+                        candidates = [p for p in candidates if _plain(p.parent) == section]
                     for d_dir in sorted(candidates):
                         m = DELIVERABLE.match(d_dir.name)
                         if not m:
@@ -187,12 +195,12 @@ def find_deliverables_s3(s3, bucket, prefix, upcs):
                         by_dir.setdefault(d_dir, []).append("/".join(rest))
                     # none there: one folder deeper (deliverable/Main Carriageway/Deliverable 2 ...)
                     if not by_dir:
-                        by_dir = deeper
-                        if _several_sections(upc, sorted({d_dir.rsplit("/", 1)[0] for d_dir in by_dir})):
-                            rows += [[zone, phase, cycle, upc, f"d{DELIVERABLE.match(d_dir.split('/')[-1]).group(1)}",
-                                      f"s3://{bucket}/{upc_prefix}{d_dir}/", len(by_dir[d_dir]),
-                                      "ignored (several sections)"] for d_dir in sorted(by_dir)]
-                            continue
+                        section = _section(upc, sorted({d_dir.rsplit("/", 1)[0] for d_dir in deeper}))
+                        rows += [[zone, phase, cycle, upc, f"d{DELIVERABLE.match(d_dir.split('/')[-1]).group(1)}",
+                                  f"s3://{bucket}/{upc_prefix}{d_dir}/", len(deeper[d_dir]),
+                                  "ignored (several sections)"]
+                                 for d_dir in sorted(deeper) if d_dir.rsplit("/", 1)[0] != section]
+                        by_dir = {d: files for d, files in deeper.items() if d.rsplit("/", 1)[0] == section}
                     for d_dir in sorted(by_dir):
                         d = f"d{DELIVERABLE.match(d_dir.split('/')[-1]).group(1)}"
                         virtual = settings.RAW_LAYOUT.format(zone=zone, phase=phase, cycle=cycle,
