@@ -4,6 +4,8 @@ copying files and without changing the pipeline.
 
 The download is laid out like this:
     <RAW_ROOT>/Zone B/Phase 3/Cycle 1/N_02017_03001_RJ/<road name>/Deliverable 4 - NHAI One & .../...
+or one folder deeper, when there is only one road section:
+    .../N_09086_01002_UP/deliverable/Main Carriageway/Deliverable 4 - NHAI One & .../...
 The pipeline expects (settings.RAW_LAYOUT):
     nsv/zone=B/phase=3/cycle=1/N-02017-03001-RJ/d4/...
 
@@ -74,6 +76,14 @@ def upc_key(text):
     return re.sub(r"[/_\-\s]+", "-", text.strip()).upper()
 
 
+def _several_sections(upc, places):
+    """True (logged as an error) when the deliverables found one folder deeper belong to more than one road section:
+    their chainages can overlap, and taking one of them would lose the rest of the road."""
+    if len(places) > 1:
+        logger.error(f"{upc}: {len(places)} road sections, each with its own deliverables: {places} - not extracted")
+    return len(places) > 1
+
+
 def find_deliverables(root, upcs):
     """Returns ({virtual folder: real folder}, mapping rows for the csv, UPCs not found).
     upcs = None: every UPC folder found."""
@@ -94,6 +104,15 @@ def find_deliverables(root, upcs):
                     candidates = [p for p in upc_dir.iterdir() if p.is_dir()]
                     candidates += [q for p in candidates if not DELIVERABLE.match(p.name)
                                    for q in p.iterdir() if q.is_dir()]
+                    # none there: one folder deeper (deliverable/Main Carriageway/Deliverable 2 ...)
+                    if not any(DELIVERABLE.match(p.name) for p in candidates):
+                        candidates = [r for q in candidates if q.parent != upc_dir
+                                      for r in q.iterdir() if r.is_dir() and DELIVERABLE.match(r.name)]
+                        if _several_sections(upc, sorted({_plain(p.parent) for p in candidates})):
+                            rows += [[zone, phase, cycle, upc, f"d{DELIVERABLE.match(p.name).group(1)}", _plain(p),
+                                      sum(1 for f in p.rglob("*") if f.is_file()), "ignored (several sections)"]
+                                     for p in sorted(candidates)]
+                            continue
                     for d_dir in sorted(candidates):
                         m = DELIVERABLE.match(d_dir.name)
                         if not m:
@@ -153,16 +172,27 @@ def find_deliverables_s3(s3, bucket, prefix, upcs):
                     upc_prefix = f"{cycle_prefix}{upc_dir}/"
                     logger.info(f"listing s3://{bucket}/{upc_prefix}")
                     # deliverable folders directly under the UPC or one level down (road-name folder)
-                    by_dir = {}
+                    by_dir, deeper = {}, {}
                     for key in _s3_keys(s3, bucket, upc_prefix):
                         parts = key[len(upc_prefix):].split("/")
                         if len(parts) >= 2 and DELIVERABLE.match(parts[0]):
                             d_dir, rest = parts[0], parts[1:]
                         elif len(parts) >= 3 and DELIVERABLE.match(parts[1]):
                             d_dir, rest = f"{parts[0]}/{parts[1]}", parts[2:]
+                        elif len(parts) >= 4 and DELIVERABLE.match(parts[2]):
+                            deeper.setdefault("/".join(parts[:3]), []).append("/".join(parts[3:]))
+                            continue
                         else:
                             continue
                         by_dir.setdefault(d_dir, []).append("/".join(rest))
+                    # none there: one folder deeper (deliverable/Main Carriageway/Deliverable 2 ...)
+                    if not by_dir:
+                        by_dir = deeper
+                        if _several_sections(upc, sorted({d_dir.rsplit("/", 1)[0] for d_dir in by_dir})):
+                            rows += [[zone, phase, cycle, upc, f"d{DELIVERABLE.match(d_dir.split('/')[-1]).group(1)}",
+                                      f"s3://{bucket}/{upc_prefix}{d_dir}/", len(by_dir[d_dir]),
+                                      "ignored (several sections)"] for d_dir in sorted(by_dir)]
+                            continue
                     for d_dir in sorted(by_dir):
                         d = f"d{DELIVERABLE.match(d_dir.split('/')[-1]).group(1)}"
                         virtual = settings.RAW_LAYOUT.format(zone=zone, phase=phase, cycle=cycle,
