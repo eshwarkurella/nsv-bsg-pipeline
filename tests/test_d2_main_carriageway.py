@@ -148,3 +148,32 @@ def test_two_summary_limits_for_a_mixed_road_are_not_guessed(tmp_path):
     rows = {**summary("2500mm/km", name="Current Cycle - Flexible"), **summary("3000mm/km", name="Current Cycle - Rigid", first=20)}
     with pytest.raises(ValueError, match="CA roughness"):
         P.check_summary_limits(one(tmp_path, rows, rough=None, pavement=["Asphalt", "Cement Concrete"]))
+
+
+def test_limit_set_by_hand_wins(tmp_path, capsys, monkeypatch):           # N/02001/16006/MH: 10 in D2, 5 wanted
+    monkeypatch.setenv("NSV_CA_LIMIT_RUTTING", "5")
+    p = one(tmp_path, summary(rut="10mm"), rut=10)
+    info = P.resolve_thresholds(p)
+    assert (info["thr"]["ca"]["rutting"], info["ops"][("ca", "rutting")]) == (5, ">")
+    assert info["src"][("ca", "rutting")].startswith("set by hand, instead of 10")
+    assert (info["thr"]["ca"]["roughness"], info["thr"]["irc"]["rutting"]) == (2400, 10)       # the others stay
+    P.check_summary_limits(p)                                              # the Summary's 10 does not stop the survey
+    assert "CA rutting limit set by hand 5, D2 Summary 10" in capsys.readouterr().out
+
+
+def test_limit_set_by_hand_leaves_the_other_defect_checked(tmp_path, monkeypatch):
+    monkeypatch.setenv("NSV_CA_LIMIT_RUTTING", "5")
+    with pytest.raises(ValueError, match="CA roughness"):
+        P.check_summary_limits(one(tmp_path, summary(rough="3000mm/km", rut="10mm"), rut=10))
+
+
+@pytest.mark.parametrize("name, value", [("RUTTING", "abc"), ("RUTTING", "0"), ("RUTTING", "-5"), ("ROUGHNESS", "3.5")])
+def test_wrong_limit_by_hand_stops(tmp_path, monkeypatch, name, value):
+    monkeypatch.setenv(f"NSV_CA_LIMIT_{name}", value)
+    with pytest.raises(ValueError, match=f"NSV_CA_LIMIT_{name}"):
+        one(tmp_path, summary())
+
+
+def test_empty_limit_by_hand_is_not_set(tmp_path, monkeypatch):
+    monkeypatch.setenv("NSV_CA_LIMIT_RUTTING", "")
+    assert one(tmp_path, summary(rut="10mm"), rut=10).thr["ca"]["rutting"] == 10

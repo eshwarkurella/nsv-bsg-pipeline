@@ -593,7 +593,7 @@ def _summary_values(prj, limits, std, defect):
 
 def check_summary_limits(prj):
     """The limits of the breach flags must be the 'Permissible Limit' of the D2 Summary sheet. Roughness / rutting that
-       differ stop the survey (ValueError); cracking and a limit that is not in the Summary are only printed."""
+       differ stop the survey (ValueError); cracking, a limit that is not in the Summary and a limit set by hand are only printed."""
     limits, path = read_summary_limits(prj)
     if not path:
         print("  WARNING: D2 has no Summary sheet - limits not checked")
@@ -609,7 +609,9 @@ def check_summary_limits(prj):
                 same.append(f"{std.upper()} {d} {shown}")
             else:
                 text = f"{std.upper()} {d}: Inputs (Thresholds) {'none' if ours is None else f'{ours:g}'}, Summary {shown}"
-                if d == 'cracking':
+                if std == 'ca' and ca_limit_by_hand(d) is not None:
+                    print(f"  WARNING: CA {d} limit set by hand {ours:g}, D2 Summary {shown}")
+                elif d == 'cracking':
                     print(f"  WARNING: limit differs in D2, {text}")
                 else:
                     wrong.append(text)
@@ -647,6 +649,7 @@ def read_header_thresholds(prj):
 #    config.CA_STANDARD_THRESHOLDS. No other CA defaults: not in D2 → None
 #    (threshold_value / breach_flag / road_condition NULL; DQ flags it).
 #    Operator from 1) ('>' = strictly greater), else '>='.
+#    NSV_CA_LIMIT_ROUGHNESS (BI mm/km) / NSV_CA_LIMIT_RUTTING (mm), for one run: replaces the CA limit of D2, see ca_limit_by_hand.
 # ═════════════════════════════════════════════════════════════════════════════
 DEFECTS = list(config.THRESHOLD_DEFECTS)
 
@@ -659,6 +662,21 @@ def breach(values, threshold, operator='>='):
         return pd.Series(np.nan, index=v.index)
     hit = v > threshold if operator == '>' else v >= threshold
     return hit.fillna(False).astype(int)
+
+
+def ca_limit_by_hand(defect):
+    """CA limit set for this run in the environment (NSV_CA_LIMIT_ROUGHNESS / NSV_CA_LIMIT_RUTTING); None when not set.
+       For a survey whose D2 has a wrong limit. Never put it in a settings file: it would count for every survey."""
+    name = f'NSV_CA_LIMIT_{defect.upper()}'
+    text = os.environ.get(name, '').strip() if defect in config.CA_STANDARD_THRESHOLDS else ''
+    if not text:
+        return None
+    value = _num(text)
+    if value is None or not 0 < value < float('inf'):
+        raise ValueError(f"{name}={text}: not a limit")
+    if defect == 'roughness' and value < 100:
+        raise ValueError(f"{name}={text}: must be BI in mm/km (e.g. 2400), not IRI")
+    return float(value)
 
 
 def resolve_thresholds(prj):
@@ -745,6 +763,14 @@ def resolve_thresholds(prj):
         thr['ca'][d] = float(v)
         ops.setdefault(('ca', d), '>')
         units[('ca', d)] = {'roughness': 'mm/km', 'rutting': 'mm'}[d]
+    # 6) CA limit set by hand for this run: the last word
+    for d in config.CA_STANDARD_THRESHOLDS:
+        v = ca_limit_by_hand(d)
+        if v is not None and d in thr['ca']:
+            before = f"{thr['ca'][d]:g}, {src[('ca', d)]}"
+            print(f"  WARNING: CA {d} limit set by hand → {v:g} used instead of {before}")
+            thr['ca'][d], src[('ca', d)], ops[('ca', d)] = v, f'set by hand, instead of {before}', '>'
+            units[('ca', d)] = {'roughness': 'mm/km', 'rutting': 'mm'}[d]
     for std in ['ca', 'irc']:
         for d in DEFECTS:
             if thr[std][d] is None:
