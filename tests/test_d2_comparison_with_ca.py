@@ -23,9 +23,10 @@ def with_sheet(rough_limit, rut_limit):
     head = ["Expressway Number", "Start Chainage ", "End Chainage ", "Length", "Structure Details", "Remark",
             "Limitation of BI as per Concession Agreement", *[f"{l} Lane Roughness BI (in mm/km)" for l in ROUGH],
             "Limitation of Rut Depth as per Concession Agreement", *[f"{l} Rut Depth (in mm)" for l in RUT],
-            "Limitation of Longitudinal Cracking", *cracks, "Limitation of Trasversal Cracking", *cracks]
+            "Limitation of Longitudinal Cracking", *cracks, "Limitation of Trasversal Cracking", *cracks,
+            *[f"{l} Lane Roughness BI (in mm/km)" for l in ROUGH], *[f"{l} Rut Depth" for l in RUT]]       # again, further right
     return [head] + [["NE0004", s, s + 100, 100, None, None, rough_limit, *[v[i] for v in ROUGH.values()],
-                      rut_limit, *[v[i] for v in RUT.values()], 12, 6.2, 5.1, 6, 4.6, 6.6] for i, s in enumerate(START)]
+                      rut_limit, *[v[i] for v in RUT.values()], 12, 6.2, 5.1, 6, 4.6, 6.6, 1, 1, 0, 0] for i, s in enumerate(START)]
 
 
 SUMMARY = [["Total Lane Length Surveyed", 0.6], [], [], ["Summary @ 100 m as per CA"],
@@ -81,6 +82,8 @@ def dq(prj, rut=RUT):
 
 def test_bronze_to_dq(tmp_path):
     prj = project(tmp_path, NEW)
+    assert prj.d2_ca.columns.is_unique
+    assert prj.d2_ca["Current Cycle | Rut Depth | L1"].astype(float).tolist() == RUT["L1"]      # the values, not the second set
     assert (prj.thr["ca"]["roughness"], prj.thr["ca"]["rutting"], prj.thr["ca"]["cracking"]) == (1800, 5, None)
     assert (prj.thr["irc"]["roughness"], prj.thr["irc"]["rutting"]) == (2400, 10)
     assert prj.data_standards["rutting"]["standard"] == "CA"

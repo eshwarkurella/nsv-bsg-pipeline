@@ -795,7 +795,9 @@ def comparison_with_columns(df):
         m = re.match(r'([lr]\d+)\b.*?\b(roughness bi|rut depth)\b', n)
         if m:
             value = {'roughness bi': 'Roughness BI', 'rut depth': 'Rut Depth'}[m.group(2)]
-            names[c] = f'Current Cycle | {value} | {m.group(1).upper()}'
+            name = f'Current Cycle | {value} | {m.group(1).upper()}'
+            if name not in names.values():             # the sheet has more lane columns further right: the first set is the values
+                names[c] = name
     return df.drop(columns=[c for c in df.columns if 'crack' in norm_name(c)]).rename(columns=names)
 
 
