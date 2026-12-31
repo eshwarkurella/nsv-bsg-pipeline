@@ -785,6 +785,20 @@ def resolve_thresholds(prj):
 _EXT_RANK = {'.parquet': 0, '.csv': 1, '.xlsx': 2}
 
 
+def comparison_with_columns(df):
+    """D2 sheet 'Comparison with CA@100m' (one header row: 'L1 Lane Roughness BI', 'L1 Rut Depth') with the column names
+       of 'Comparison as per CA' ('Current Cycle | Roughness BI | L1'), so everything after reads both the same way.
+       Its crack columns are widths in mm, not the lane area % of the usual sheet: left out, with their limits."""
+    names = {}
+    for c in df.columns:
+        n = norm_name(c)
+        m = re.match(r'([lr]\d+)\b.*?\b(roughness bi|rut depth)\b', n)
+        if m:
+            value = {'roughness bi': 'Roughness BI', 'rut depth': 'Rut Depth'}[m.group(2)]
+            names[c] = f'Current Cycle | {value} | {m.group(1).upper()}'
+    return df.drop(columns=[c for c in df.columns if 'crack' in norm_name(c)]).rename(columns=names)
+
+
 class Project:
     def __init__(self, project_dir=None, tracker_path=None, output_root=None, schema_workbook=None):
         self.project_dir = project_dir or config.PROJECT_DIR
@@ -1013,12 +1027,20 @@ class Project:
     @cached_property
     def d2_ca(self):
         files = self.find_files('d2', 'comparison_ca', exclude=('comparison_irc',)) or self.find_files('d2', 'comparison_as_per_ca')
-        return self.read_any(files[0]) if files else pd.DataFrame()
+        return self.read_any(files[0]) if files else self._comparison_with('ca')
 
     @cached_property
     def d2_irc(self):
         files = self.find_files('d2', 'comparison_irc') or self.find_files('d2', 'comparison_as_per_irc')
-        return self.read_any(files[0]) if files else pd.DataFrame()
+        return self.read_any(files[0]) if files else self._comparison_with('irc')
+
+    def _comparison_with(self, std):
+        """The D2 sheet 'Comparison with CA@100m' / 'IRC@100m', for a D2 without the 'as per' sheet; else empty."""
+        files = self.find_files('d2', f'comparison_with_{std}')
+        if not files:
+            return pd.DataFrame()
+        print(f"  WARNING: D2 has no 'Comparison as per {std.upper()}' sheet - {os.path.basename(files[0])} used")
+        return comparison_with_columns(self.read_any(files[0]))
 
     @staticmethod
     def _main_nh(df, label):
@@ -1148,7 +1170,7 @@ class Project:
 
     @cached_property
     def data_standards(self):
-        """CA / IRC standard per defect from D2: CA when D2 has the 'Comparison as per CA' sheet, IRC when it has
+        """CA / IRC standard per defect from D2: CA when D2 has the 'Comparison as per CA' (or 'with CA') sheet, IRC when it has
            only the IRC one, else CA."""
         std = os.environ.get('NSV_D2_STANDARD', '').strip().upper()
         if std not in ('', 'CA', 'IRC'):

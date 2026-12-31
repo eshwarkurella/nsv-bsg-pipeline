@@ -1,5 +1,6 @@
 """New-format WFM input contract. Optional inputs never determine success."""
 import os
+import re
 
 
 def usable_sheet(manifest, workbook, sheet):
@@ -12,7 +13,8 @@ def usable_sheet(manifest, workbook, sheet):
                 from nsv.matching import normalize_name
                 if workbook == "comparison":
                     std = sheet.rsplit("_", 1)[-1]
-                    if "comparisonasper" + std not in normalize_name(item.get("sheet_name", ""), False):
+                    words = "with" if sheet.startswith("with_") else "asper"           # 'Comparison with CA@100m'
+                    if not re.search(f"comparisi?on{words}{std}", normalize_name(item.get("sheet_name", ""), False)):
                         continue
                 if workbook == "defect_report" and item.get("sheet_name") and "datasheet" not in normalize_name(item["sheet_name"], False):
                     continue
@@ -29,7 +31,7 @@ def required_errors(manifest):
         standard = os.environ.get("NSV_D2_STANDARD", "").strip().upper()
         if standard not in ("", "CA", "IRC"):
             return ["NSV_D2_STANDARD must be CA or IRC"]
-        found = {s: usable_sheet(manifest, "comparison", "comparison_" + s.lower()) for s in ("CA", "IRC")}
+        found = {s: any(usable_sheet(manifest, "comparison", k + s.lower()) for k in ("comparison_", "with_")) for s in ("CA", "IRC")}
         if standard:
             return [] if found[standard] else [f"D2 Comparison as per {standard} missing/unusable"]
         return [] if any(found.values()) else ["D2 CA/IRC comparison missing/unusable"]

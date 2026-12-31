@@ -35,7 +35,7 @@ WORKBOOKS = {
         # NH-27Comparison File - Single Pavement Type.xlsm'). If no name above matches, the file whose name
         # contains these words AND that has these sheets is the comparison workbook:
         "file_keywords": ["comparison"],
-        "identify_by_sheets": ["Comparison as per CA", "Comparison as per IRC"],
+        "identify_by_sheets": ["Comparison as per CA", "Comparison as per IRC", "Comparison with CA@100m", "Comparison with IRC@100m"],
         "identify_any_sheet": True,
         "sheets": {
             # ---- report sheets: saved cell by cell (JSON), not as tables ----
@@ -45,6 +45,9 @@ WORKBOOKS = {
             # ---- data tables ----
             "comparison_ca":     {"sheet_names": ["Comparison as per CA"], **COMPARISON_HEADER},
             "comparison_irc":    {"sheet_names": ["Comparison as per IRC"], **COMPARISON_HEADER},
+            # other template ('Sep-26 Comparison with CA @100m', N/01001/12008/MH): one header row, 'L1 Lane Roughness BI'
+            "with_ca":           {"sheet_names": ["Comparison with CA@100m"]},
+            "with_irc":          {"sheet_names": ["Comparison with IRC@100m"]},
             # interval sheets, only in some templates: '100m', '2025-100m', '1000m', '1km', '1 Km' all match
             "sheet_100m":        {"sheet_names": ["100m"], "optional": True},
             "sheet_1000m":       {"sheet_names": ["1000m", "1km"], "optional": True},
