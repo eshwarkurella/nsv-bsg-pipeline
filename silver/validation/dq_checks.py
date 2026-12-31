@@ -9,7 +9,7 @@ DQ checks: does the silver output reproduce D2?  5 checks per UPC, all lanes tog
 
 PASS     EVERY lane matches at least config.DQ_PASS_PCT (98) % of its D2 rows (values rounded to DQ_ROUND_DECIMALS)
 FAIL     a lane below that, no CA limit in D2 (breach), or a D2 pothole sheet that cannot be read
-NOT RUN  nothing to compare: no D2 CA sheet / values, nothing measured in D4, table not built in this run
+NOT RUN  nothing to compare: no D2 CA sheet / values, D2 CA sheet in another layout, nothing measured in D4, table not built in this run
 
 The block is the CA reporting interval of the defect (hierarchy.ca_interval, the same as the silver table), not the length
 of the D2 rows: a sheet with 50 m rows can hold 100 m values (one value per two rows, the second row is blank).
@@ -100,12 +100,15 @@ def _linear_checks(prj, tables, defect, mism):
         return not_run("no D2 'Comparison as per CA' sheet")
     if s is None:
         return not_run(f'{defect} table not in this run')
+    start_col = pick(list(d2.columns), 'chainage', 'start')
+    if start_col is None:                                   # e.g. a plain sheet: Start, End, CA Limit, L1 Lane Roughness BI
+        return not_run("different D2 layout: no start chainage column in 'Comparison as per CA'")
 
     group, flag_key, fail_group, silver_col = DEFECTS[defect]
     g, how = ca_interval(prj, defect)
     level, note = f'{g} m', '' if how.startswith('D2') else f'interval: {how}'
     names = {norm_name(c): c for c in d2.columns}
-    start = parse_chainage(d2[pick(list(d2.columns), 'chainage', 'start')])
+    start = parse_chainage(d2[start_col])
     bins = start // g * g
     silver = pd.DataFrame({'lane': s['lane'], 'bin': num(s['start_chainage']) // g * g, 'value': num(s[silver_col]),
                            'breach': num(s['breach_flag'])})

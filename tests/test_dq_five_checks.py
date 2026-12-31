@@ -31,7 +31,7 @@ def silver(values, limit, lanes=LANES):
         "breach_flag": [None if limit is None else int(v > limit) for v in values]}) for l in lanes], ignore_index=True)
 
 
-def run(tmp_path, rut=RUT100, flags="lane", limits=(2000, 5), tables=None, drop_sheet=False):
+def run(tmp_path, rut=RUT100, flags="lane", limits=(2000, 5), tables=None, drop_sheet=False, plain=False):
     d = tmp_path / "Zone=A/Phase=1/Cycle=1/UPC=N_00001_00001_HR"
     (d / "d2/meta").mkdir(parents=True)
     (d / "d4").mkdir()
@@ -45,6 +45,9 @@ def run(tmp_path, rut=RUT100, flags="lane", limits=(2000, 5), tables=None, drop_
                 sheet[f"Current Cycle | {l} {flag}"] = [None if x is None else int(x > limit) for x in v]
         if flags:
             sheet[f"Current Cycle | {group} | Failing Lanes"] = ["Yes" if x is not None and x > limit else "No" for x in v]
+    if plain:                                               # N/09014/01003/RJ: one header row, the first data rows in it
+        sheet = {"Start | 50 | 100": sheet["Chainage | Start"], "CA Limit | 2000": [2000] * 19,
+                 "L1 Lane Roughness BI | 1923.7 | 800.3": rows_50m(ROUGH), "L1 Lane Rut depth | 5.9 | 6.6": rows_50m(rut)}
     pd.DataFrame(sheet).to_csv(d / f"d2/d2_comparison_comparison_{'irc' if drop_sheet else 'ca'}.csv", index=False)
     cells = [("A5", "Defect"), ("C5", "Threshold as per CA"), ("D5", "Unit"), ("E5", "Reporting Interval")]
     for r, name, limit, unit, iv in ((6, "Roughness", limits[0], "mm/km", 100),
@@ -114,3 +117,9 @@ def test_only_an_irc_sheet_is_not_run(tmp_path):
 
 def test_no_breach_flags_in_d2_is_not_run(tmp_path):
     assert run(tmp_path, flags=None)["status"].tolist() == ["PASS", "NOT RUN", "PASS", "NOT RUN", "PASS"]
+
+
+def test_another_layout_of_the_ca_sheet_is_not_run(tmp_path):
+    r = run(tmp_path, plain=True)
+    assert r["status"].tolist() == ["NOT RUN"] * 4 + ["PASS"]
+    assert r["note"].iloc[:4].str.startswith("different D2 layout").all()
